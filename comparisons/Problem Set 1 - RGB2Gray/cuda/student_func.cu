@@ -87,3 +87,16 @@ void your_rgba_to_greyscale(const uchar4 *const h_rgbaImage, uchar4 *const d_rgb
     cudaDeviceSynchronize();
     checkCudaErrors(cudaGetLastError());
 }
+
+// Batch entry point: concatenate images vertically and reuse the original kernel.
+// Submission only; the benchmark owns synchronization and transfer timing.
+extern "C" int grayscale_cuda_launch(const uchar4* rgba, unsigned char* gray,
+                                     int width, int height)
+{
+    if (width < 1 || height < 1) return static_cast<int>(cudaErrorInvalidValue);
+    const dim3 block(blockWidth, blockWidth, 1);
+    const dim3 grid((static_cast<unsigned int>(height) + blockWidth - 1) / blockWidth,
+                    (static_cast<unsigned int>(width) + blockWidth - 1) / blockWidth, 1);
+    rgba_to_greyscale<<<grid, block>>>(rgba, gray, height, width);
+    return static_cast<int>(cudaGetLastError());
+}

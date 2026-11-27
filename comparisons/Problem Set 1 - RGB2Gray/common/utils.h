@@ -3,13 +3,18 @@
 
 #include <iostream>
 #include <iomanip>
+#ifdef GRAYSCALE_USE_CUDA
 #include <cuda.h>
 #include <cuda_runtime.h>
 #include <cuda_runtime_api.h>
+#else
+struct uchar4 { unsigned char x, y, z, w; };
+#endif
 #include <cassert>
 #include <cmath>
 #include <algorithm>
 
+#ifdef GRAYSCALE_USE_CUDA
 #define checkCudaErrors(val) check( (val), #val, __FILE__, __LINE__)
 
 template<typename T>
@@ -20,6 +25,8 @@ void check(T err, const char* const func, const char* const file, const int line
     exit(1);
   }
 }
+
+#endif
 
 template<typename T>
 void checkResultsExact(const T* const ref, const T* const gpu, size_t numElem) {

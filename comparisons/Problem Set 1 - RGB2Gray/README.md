@@ -1,0 +1,229 @@
+# Problem Set 1 - RGB2Gray
+
+CPU, CUDA, MLX array operations, and custom Metal implementations of
+`uint8(0.299f*R + 0.587f*G + 0.114f*B)`, ignoring alpha and truncating the result.
+The CPU loop and CUDA kernel are reused from the original descriptive Problem
+Set 1 directory. The numbered `Problem Sets/Problem Set 1` is unchanged.
+
+```text
+common/       Shared image/batch drivers, buffer interface and MLX support
+cpu/          Original CPU reference
+cuda/         Original CUDA kernel, batch adapter and timer
+mlx_ops/      Fortran array graph and optional compiled-function adapter
+mlx_metal/    Fortran cached-kernel adapter and Metal kernel
+tests/        Correctness cases and benchmark runners
+results/      Readable summaries and one archive of detailed evidence
+data/         Original image fixtures
+CMakeLists.txt
+Makefile
+```
+
+The image driver, batch driver and CPU reference are shared across backends.
+The compiled MLX target reuses the ordinary MLX graph; cached and uncached Metal
+targets reuse the same adapter. Generated PNGs, the historical `cuda/HW1` binary,
+builds, and extracted benchmark records are excluded from Git. Use freshly built
+executables; the old binary is not runnable on this Mac.
+
+## Build CPU and CUDA
+
+Requires CMake 3.25+, a C++ compiler and OpenCV development libraries
+(core/imgproc/imgcodecs). From this directory:
+
+```bash
+cmake -S . -B build/cpu -DCMAKE_BUILD_TYPE=Release
+cmake --build build/cpu --parallel 4
+./build/cpu/HW1_cpu data/cinque_terre_small.jpg
+```
+
+On a Mac, dependencies are available through `brew install cmake opencv@4`.
+If needed, pass `-DOpenCV_DIR="$(brew --prefix opencv@4)/lib/cmake/opencv4"`.
+
+CUDA requires an NVIDIA GPU/toolkit, on HPC or another NVIDIA machine:
+
+```bash
+cmake -S . -B build/cuda -DCMAKE_BUILD_TYPE=Release \
+  -DGRAYSCALE_BUILD_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89
+cmake --build build/cuda --parallel 8
+ctest --test-dir build/cuda --output-on-failure
+./build/cuda/HW1_cuda data/cinque_terre_small.jpg
+```
+
+Architecture 89 targets L40S; use the target GPU's architecture elsewhere.
+`make`, `make cuda`, and `make mlx` remain convenience wrappers accepting
+`CMAKE_ARGS`. Use Release builds for timings. `make clean` removes local builds.
+
+## Build MLX on Apple Silicon
+
+Install `gcc`, `cmake`, `opencv@4`, and `mlx-c` with Homebrew. The tested versions
+were GFortran 16.2.0, OpenCV 4.14.0_12, MLX 0.32.4, and mlx-c 0.8.0. Python's
+`mlx` package is not required. Use the same GFortran version for mlx-fortran and
+this project; Fortran module files depend on the producing compiler.
+
+```bash
+MLXF_REPO="$HOME/Documents/GitHub/mlx-fortran"
+cmake -S "$MLXF_REPO" -B "$MLXF_REPO/build_grayscale" \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DFORTLS=OFF \
+  -DCMAKE_Fortran_COMPILER="$(command -v gfortran)" \
+  -DMLXC_ROOT="$(brew --prefix mlx-c)" \
+  -DCMAKE_INSTALL_PREFIX="$MLXF_REPO/install_grayscale"
+cmake --build "$MLXF_REPO/build_grayscale" --parallel 4
+cmake --install "$MLXF_REPO/build_grayscale" --component mlxf
+
+cmake -S . -B build/mlx -DCMAKE_BUILD_TYPE=Release \
+  -DGRAYSCALE_BUILD_MLX=ON \
+  -DCMAKE_Fortran_COMPILER="$(command -v gfortran)" \
+  -Dmlxf_DIR="$MLXF_REPO/install_grayscale/lib/cmake/mlxf" \
+  -DMLXC_ROOT="$(brew --prefix mlx-c)" \
+  -DOpenCV_DIR="$(brew --prefix opencv@4)/lib/cmake/opencv4"
+cmake --build build/mlx --parallel 4
+ctest --test-dir build/mlx --output-on-failure
+
+MLX_ENABLE_TF32=0 ./build/mlx/grayscale_mlx_ops data/cinque_terre_small.jpg
+MLX_ENABLE_TF32=0 ./build/mlx/grayscale_mlx_metal data/cinque_terre_small.jpg
+```
+
+Image drivers accept `input [output.png reference.png]`; default PNG names are
+reused, so run in separate output directories when retaining multiple outputs.
+Metal reads its source from the absolute path recorded by CMake: reconfigure if
+the checkout moves. An inaccessible Apple GPU is an error, not a CPU fallback.
+
+## Correctness and implementation details
+
+C++ uses `-ffp-contract=off`, CUDA `--fmad=false`; comparisons remain byte-exact.
+MLX bitcasts preserve unsigned RGBA bytes through Fortran's signed `int8` buffers.
+CTest covers known colors, alpha independence, unsigned values, non-square/tail
+sizes, shape changes, cache cleanup, and batches with changed pixels per entry.
+Each of the four MLX correctness variants checks **all 16,777,216 RGB colors**
+against the CPU reference.
+Latest runs passed **13 Mac tests** and **5 HPC tests**. The CPU driver itself is
+a self-check; known-color anchors provide independent expected values.
+
+- `grayscale_mlx_compiled` saves an `mlx_compile` function and reuses its trace
+  for fixed input shapes. Fresh input/output work executes each call. A callback
+  trace count is not a GPU dispatch count; actual dispatches were not profiled.
+- Metal saves its kernel, pixel-count array, and launch configuration for one
+  width/height pair. New dimensions rebuild the cache; new images reuse setup,
+  not previously computed grayscale pixels. The driver releases saved resources.
+- The current Metal kernel uses ordinary `float` intermediates. Removing
+  `volatile` preserved exact output for every RGB color on the tested toolchain,
+  but demonstrated no speedup: historical medians were 0.201917 ms with it and
+  0.203500 ms without it. Fused operations can round differently; recheck after
+  compiler changes. `MLX_ENABLE_TF32` controls matrix operations, not FMA here.
+- CUDA batching stacks images vertically and retains the original 32×32 block
+  and row-strided x-lane mapping. Metal uses consecutive flattened pixels.
+  Neither kernel was retuned for the comparison below.
+
+## Reproduce throughput tests
+
+Batch drivers physically repeat the image in contiguous RGBA storage and process
+all images together. The final argument is `same` for timings or `varied` for
+batch-indexing checks. Example individual runs:
+
+```bash
+./build/mlx/batch_cpu data/cinque_terre_small.jpg 64 host 10 30 same
+MLX_ENABLE_TF32=0 ./build/mlx/batch_mlx_ops data/cinque_terre_small.jpg 64 host 10 30 same
+MLX_ENABLE_TF32=0 ./build/mlx/batch_mlx_metal data/cinque_terre_small.jpg 64 resident 10 30 same
+./build/cuda/batch_cuda data/cinque_terre_small.jpg 64 resident 10 30 same
+```
+
+Use the existing runners for complete sweeps:
+
+```bash
+python3 tests/run_batch_benchmarks.py --batches 1 4 16 64 256 \
+  --rounds 3 --warmups 10 --repeats 30
+# Inside an allocated HPC GPU job:
+python3 tests/run_hpc_batch_benchmarks.py --build "$PWD/build/cuda" \
+  --input "$PWD/data/cinque_terre_small.jpg" --output "$PWD/results/hpc-batch-new"
+```
+
+For single-image timings, executables accept `--benchmark image warmups repeats`.
+`tests/run_mac_benchmarks.py --include-compiled --include-uncached-metal` also
+compares compiled MLX and kernel caching. HPC submissions use the registered
+[script catalog](../../.codex/hpc-script-catalog.md) and the HPC policy.
+
+## Measured batch comparison — 2026-11-27
+
+Input: **557×313**, `data/cinque_terre_small.jpg`, SHA-256
+`ada3d70936e55050174f2159eb734fc9bfa523c19a2437e68d9e89787acce79d`.
+Each cell pools **90 samples**: three process rounds, ten warm-ups and 30 measured
+calls per round. Orders rotated; every warm-up and sample matched exactly.
+Rates are batch size divided by pooled median batch latency.
+
+| Machine | CPU/GPU and software |
+| --- | --- |
+| Mac | Mac15,6 M3 Pro, 11 CPU cores, 14 GPU cores, 18 GB; macOS 26.7.3; Clang 21.0.0, GFortran 16.2.0, OpenCV 4.14.0_12, MLX 0.32.4, mlx-c 0.8.0 |
+| HPC `cn177` | Xeon Platinum 8562Y+, one CPU allocated, NVIDIA L40S (46,068 MiB, PCIe Gen4 ×16); Oracle Linux 8.10; GCC 14.3.0, CUDA toolkit 12.8.61, driver 595.112.07, OpenCV 4.10.0 |
+
+Both CPU baselines use the original **single-thread** loop with Release `-O3`;
+no `-march=native` or explicit AVX-512 optimization was added on HPC. Runtime
+`OMP_NUM_THREADS` and `OPENBLAS_NUM_THREADS` were 1; Mac `MLX_ENABLE_TF32=0`.
+`nvidia-smi`'s CUDA 13.2 denotes driver capability, not the compiled toolkit.
+
+**Host-to-host images/s:** populated host RGBA to completed host grayscale.
+GPU allocations, input/output copies, submission, resource cleanup and final
+synchronization are included. CPU uses preallocated host buffers.
+
+| Batch | Mac CPU | Mac MLX ops | Mac Metal | HPC CPU | HPC CUDA |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 22,191 | 2,730 | 4,576 | 14,684 | 5,614 |
+| 4 | 21,462 | 3,863 | 11,373 | 14,599 | 8,855 |
+| 16 | 21,359 | 5,092 | 23,750 | 14,566 | 14,893 |
+| 64 | 21,887 | 5,521 | 30,045 | 12,970 | 17,813 |
+| 256 | 22,450 | 5,665 | 34,360 | 10,213 | 13,956 |
+
+**GPU-resident images/s:** input uploaded once before warm-up. Each call creates
+and evaluates fresh output work and synchronizes. Upload and validation readback
+are excluded; host graph/submission and output replacement/allocation remain
+included. CUDA uses `cudaFree`/`cudaMalloc`; MLX uses its own allocator. These are
+host-wall-clock operation timings, **not GPU-event kernel-only timings**.
+
+| Batch | Mac MLX ops | Mac Metal | HPC CUDA |
+| ---: | ---: | ---: | ---: |
+| 1 | 2,642 | 5,172 | 77,128 |
+| 4 | 4,509 | 15,977 | 33,336 |
+| 16 | 6,024 | 48,737 | 73,068 |
+| 64 | 6,574 | 76,608 | 111,907 |
+| 256 | 6,375 | 88,444 | 126,830 |
+
+At batch 256, Metal beat its Mac CPU baseline **1.53×** host-to-host; CUDA beat
+its HPC CPU baseline **1.37×**. The first tested host-to-host crossover was batch
+16 on both machines; CUDA's margin there was about 2%. Host-to-host median batch
+latencies at 256 were CPU/ops/Metal **11.4029/45.1861/7.4505 ms** on Mac and
+CPU/CUDA **25.0655/18.3430 ms** on HPC. Resident Metal/CUDA were **2.8945/2.0184 ms**.
+
+These compare implementations **and different machines**, not intrinsic framework
+speed. Allocation strategies and kernel layouts differ. Validation is outside
+all timers but affects cache state; image decoding, packing and warm-ups are
+excluded. The Mac was interactive; clocks, thermals and host load were not
+controlled. Resident CUDA throughput was non-monotonic (batch 4 below batch 1);
+allocator/kernel costs were not profiled. Ordinary uncompiled MLX operations
+remained slower. GPU-resident rates do not represent host-output throughput.
+
+HPC run `rgb2gray-batch-20261127T211456Z` used build job **55786154** (8 CPUs,
+8 GB, 10 minutes, `norm`) and dependent job **55786155** (one L40S, one CPU,
+8 GB, 10 minutes, `gpu`). Both completed **0:0**, in **13/21 seconds**, with
+**21.201/18.036 CPU seconds** and peak host RSS **1.74 GiB/321 MiB**. All 45
+benchmark processes passed. The small build had limited parallel utilization.
+The copied run-local OpenCV installation and source/executable hashes are saved.
+The earlier Python 3.6 runner failure is retained separately; no numerical or
+measurement settings changed in the approved retry.
+
+[Selected results and settings](results/summary.json) remain directly readable.
+[Detailed evidence and archive instructions](results/README.md) preserve all nine
+records, raw samples, logs, source snapshots and earlier explanations
+without committing hundreds of separate generated files.
+
+## Problem Set 1 completion
+
+The four requested implementations and their single-image correctness and
+batched host-to-host/resident comparisons are complete. As a final consumer-level
+check, all 16,777,216 RGB colors matched the CPU reference through **ordinary MLX,
+compiled MLX, cached Metal, and uncached Metal**; all 13 local CTest cases passed.
+The existing five HPC checks and 45 measured process runs also passed.
+
+**No mlx-fortran defect was reproduced in these tested Problem Set 1 workflows.**
+This is acceptance of the exercised public interfaces on the recorded toolchain,
+not a claim that every framework function, input contract, or device is correct.
+No further material gap was identified within this comparison's scope. Framework
+internals were not changed. The final test log, tested source hashes and acceptance
+record are included in the evidence archive and indexed in `results/summary.json`.

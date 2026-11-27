@@ -243,3 +243,12 @@ ModelManifest.xml
 .fake/
 .aider*
 .vscode
+
+.DS_Store
+
+# RGB2Gray generated outputs and extracted benchmark records
+/comparisons/Problem Set 1 - RGB2Gray/*.png
+/comparisons/Problem Set 1 - RGB2Gray/data/HW1_*.png
+/comparisons/Problem Set 1 - RGB2Gray/cuda/HW1
+/comparisons/Problem Set 1 - RGB2Gray/build*/
+/comparisons/Problem Set 1 - RGB2Gray/results/*/

@@ -2,8 +2,10 @@
 #include <opencv2/highgui/highgui.hpp>
 #include <opencv2/opencv.hpp>
 #include "utils.h"
+#ifdef GRAYSCALE_USE_CUDA
 #include <cuda.h>
 #include <cuda_runtime.h>
+#endif
 #include <string>
 
 // explicit type is missing ('int' assumed)C/C++(260).
@@ -26,7 +28,9 @@ static void preProcess(uchar4 **inputImage, unsigned char **greyImage,
                        const std::string &filename)
 {
     // make sure the context initializes ok
+#ifdef GRAYSCALE_USE_CUDA
     checkCudaErrors(cudaFree(0));
+#endif
 
     cv::Mat image;
     image = cv::imread(filename.c_str(), cv::IMREAD_COLOR);
@@ -52,6 +56,7 @@ static void preProcess(uchar4 **inputImage, unsigned char **greyImage,
     *inputImage = (uchar4 *)imageRGBA.ptr<unsigned char>(0);
     *greyImage = imageGrey.ptr<unsigned char>(0);
 
+#ifdef GRAYSCALE_USE_CUDA
     const size_t numPixels = numRows() * numCols();
     // allocate memory on the device for both input and output
     checkCudaErrors(cudaMalloc(d_rgbaImage, sizeof(uchar4) * numPixels));
@@ -63,6 +68,10 @@ static void preProcess(uchar4 **inputImage, unsigned char **greyImage,
 
     d_rgbaImage__ = *d_rgbaImage;
     d_greyImage__ = *d_greyImage;
+#else
+    *d_rgbaImage = nullptr;
+    *d_greyImage = nullptr;
+#endif
 }
 
 static void postProcess(const std::string &output_file, unsigned char *data_ptr)
@@ -76,8 +85,10 @@ static void postProcess(const std::string &output_file, unsigned char *data_ptr)
 static void cleanup()
 {
     // cleanup
+#ifdef GRAYSCALE_USE_CUDA
     cudaFree(d_rgbaImage__);
     cudaFree(d_greyImage__);
+#endif
 }
 
 static void generateReferenceImage(std::string input_filename, std::string output_filename)
