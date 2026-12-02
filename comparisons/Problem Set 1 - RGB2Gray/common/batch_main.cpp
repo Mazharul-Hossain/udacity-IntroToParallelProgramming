@@ -1,4 +1,5 @@
 #include "grayscale.hpp"
+#include "mlx_stage_timing.hpp"
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 #include <algorithm>
@@ -7,6 +8,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -54,7 +56,7 @@ static void check(int status)
 static int run(int argc, char** argv)
 {
     if (argc != 7) throw std::invalid_argument(
-        "Usage: batch_driver image batch_size host|resident warmups repeats same|varied");
+        "Usage: batch_driver image batch_size host|resident|stages warmups repeats same|varied");
     // argc includes the executable: six user arguments are required.
     const int batch = count(argv[2]), warmups = count(argv[4]), repeats = count(argv[5]);
     // The final argument is a data-pattern check selector for test reproducibility.
@@ -62,7 +64,11 @@ static int run(int argc, char** argv)
     if (!varied && std::string(argv[6]) != "same")
         throw std::invalid_argument("Last argument must be same or varied");
     const std::string scope(argv[3]);
-    if (scope != "host" && scope != "resident") throw std::invalid_argument("Unknown scope");
+    if (scope != "host" && scope != "resident" && scope != "stages")
+        throw std::invalid_argument("Unknown scope");
+#ifndef GRAYSCALE_RESIDENT_OPS
+    if (scope == "stages") throw std::invalid_argument("Stage timing requires batch_mlx_ops");
+#endif
 #if !defined(GRAYSCALE_USE_MLX) && !defined(GRAYSCALE_USE_CUDA)
     if (scope != "host") throw std::invalid_argument("CPU baseline uses host memory; choose host");
 #endif
@@ -100,8 +106,31 @@ static int run(int argc, char** argv)
 #endif
     std::vector<double> samples;
     samples.reserve(repeats);
+    std::vector<std::array<double, 4>> stageSamples;
+    std::unique_ptr<MlxProfileRange> measuredRange;
     for (int i = -warmups; i < repeats; ++i) {
         check(syncGpu());
+#ifdef MLX_PROFILE_NVTX
+        if (i == 0) measuredRange.reset(new MlxProfileRange("mlx.measured"));
+#endif
+#ifdef GRAYSCALE_RESIDENT_OPS
+        if (scope == "stages") {
+            const auto stages = measureMlxStages(
+                [&] { check(resident_begin(input.data(), static_cast<int>(pixels), 1)); },
+                [&] { check(resident_step()); },
+                [&] { check(resident_read(output.data())); },
+                [&] { resident_end(); grayscale_mlx_reset_cache(); },
+                [&] { check(syncGpu()); });
+            if (grayscale_mlx_live_count() != liveBefore) throw std::runtime_error("Leaked MLX handles");
+            if (std::memcmp(expected.data(), output.data(), pixels))
+                throw std::runtime_error("Stage-timed batch differs from CPU reference");
+            if (i >= 0) {
+                samples.push_back(mlxStageTotal(stages));
+                stageSamples.push_back(stages);
+            }
+            continue;
+        }
+#endif
         const auto start = std::chrono::steady_clock::now();
 #ifdef GRAYSCALE_USE_MLX
         if (scope == "resident") check(resident_step());
@@ -125,6 +154,7 @@ static int run(int argc, char** argv)
         if (std::memcmp(expected.data(), output.data(), pixels))
             throw std::runtime_error("Batch differs from CPU reference");
     }
+    measuredRange.reset();
 #ifdef GRAYSCALE_USE_MLX
     resident_end();
     grayscale_mlx_reset_cache();
@@ -149,7 +179,9 @@ static int run(int argc, char** argv)
         if (i) std::cout << ',';
         std::cout << samples[i];
     }
-    std::cout << "]}\n";
+    std::cout << ']';
+    if (scope == "stages") writeMlxStageJson(std::cout, stageSamples);
+    std::cout << "}\n";
     return 0;
 }
 

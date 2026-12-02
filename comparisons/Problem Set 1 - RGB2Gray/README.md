@@ -2,14 +2,14 @@
 
 CPU, CUDA, MLX array operations, and custom Metal implementations of
 `uint8(0.299f*R + 0.587f*G + 0.114f*B)`, ignoring alpha and truncating the result.
-The CPU loop and CUDA kernel are reused from the original descriptive Problem
+The CPU loop and CUDA kernel originate in the original descriptive Problem
 Set 1 directory. The numbered `Problem Sets/Problem Set 1` is unchanged.
 
 ```text
 common/       Shared image/batch drivers, buffer interface and MLX support
 cpu/          Original CPU reference
-cuda/         Original CUDA kernel, batch adapter and timer
-mlx_ops/      Fortran array graph and optional compiled-function adapter
+cuda/         CUDA kernel with checked launches, batch adapter and timer
+mlx_ops/      Compiled Fortran array graph and legacy compiled-target alias
 mlx_metal/    Fortran cached-kernel adapter and Metal kernel
 tests/        Correctness cases and benchmark runners
 results/      Readable summaries and one archive of detailed evidence
@@ -19,8 +19,8 @@ Makefile
 ```
 
 The image driver, batch driver and CPU reference are shared across backends.
-The compiled MLX target reuses the ordinary MLX graph; cached and uncached Metal
-targets reuse the same adapter. Generated PNGs, the historical `cuda/HW1` binary,
+The `mlx_ops` and legacy `mlx_compiled` targets share the compiled MLX graph;
+cached and uncached Metal targets reuse the same adapter. Generated PNGs, the historical `cuda/HW1` binary,
 builds, and extracted benchmark records are excluded from Git. Use freshly built
 executables; the old binary is not runnable on this Mac.
 
@@ -87,6 +87,11 @@ reused, so run in separate output directories when retaining multiple outputs.
 Metal reads its source from the absolute path recorded by CMake: reconfigure if
 the checkout moves. An inaccessible Apple GPU is an error, not a CPU fallback.
 
+For NVIDIA, use a CUDA-enabled mlx-fortran/mlx-c installation and add
+`-DGRAYSCALE_MLX_BACKENDS=mlx_ops` when configuring this project. Custom Metal
+targets require Apple hardware. The compiled `mlx_ops` update still needs L40S
+application validation; earlier uncompiled `mlx_ops` passed on L40S.
+
 ## Correctness and implementation details
 
 C++ uses `-ffp-contract=off`, CUDA `--fmad=false`; comparisons remain byte-exact.
@@ -95,12 +100,21 @@ CTest covers known colors, alpha independence, unsigned values, non-square/tail
 sizes, shape changes, cache cleanup, and batches with changed pixels per entry.
 Each of the four MLX correctness variants checks **all 16,777,216 RGB colors**
 against the CPU reference.
-Latest runs passed **13 Mac tests** and **5 HPC tests**. The CPU driver itself is
-a self-check; known-color anchors provide independent expected values.
+The earlier comparison passed **13 Mac tests** and **5 HPC tests**. The CPU
+driver itself is a self-check; known-color anchors provide independent expected
+values. Those historical counts do not qualify the later compiled update on HPC.
+A fresh December 2 Mac Release build passed all **14 CPU/MLX tests**, including
+the four exhaustive RGB variants and the new stage diagnostic.
 
-- `grayscale_mlx_compiled` saves an `mlx_compile` function and reuses its trace
-  for fixed input shapes. Fresh input/output work executes each call. A callback
-  trace count is not a GPU dispatch count; actual dispatches were not profiled.
+- `mlx_ops` now saves an `mlx_compile` function and reuses its trace for fixed
+  input shapes. Both host and resident paths use it; reset releases the function.
+  RGB bytes are selected before casting, so alpha is never converted to float.
+  `grayscale_mlx_compiled` is retained as a compatibility target using the same
+  implementation; it is no longer an independent optimization comparison.
+  Fresh input/output work executes each call. A callback trace count is not a
+  GPU dispatch count. Historical tables below precede this December 1 change.
+  The updated implementation passed exhaustive Mac GPU correctness tests;
+  CUDA correctness, post-change dispatch counts and HPC speedups remain untested.
 - Metal saves its kernel, pixel-count array, and launch configuration for one
   width/height pair. New dimensions rebuild the cache; new images reuse setup,
   not previously computed grayscale pixels. The driver releases saved resources.
@@ -109,9 +123,11 @@ a self-check; known-color anchors provide independent expected values.
   but demonstrated no speedup: historical medians were 0.201917 ms with it and
   0.203500 ms without it. Fused operations can round differently; recheck after
   compiler changes. `MLX_ENABLE_TF32` controls matrix operations, not FMA here.
-- CUDA batching stacks images vertically and retains the original 32×32 block
-  and row-strided x-lane mapping. Metal uses consecutive flattened pixels.
-  Neither kernel was retuned for the comparison below.
+- CUDA batching stacks images vertically and retains the original 32×32 block.
+  The current kernel maps adjacent x threads to adjacent row-major pixels;
+  historical tables below used the earlier row-strided x-lane mapping.
+  Metal uses consecutive flattened pixels. Those historical results are not
+  measurements of the updated CUDA mapping or compiled `mlx_ops` path.
 
 ## Reproduce throughput tests
 

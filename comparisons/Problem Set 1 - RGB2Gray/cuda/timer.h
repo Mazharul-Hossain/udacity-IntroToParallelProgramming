@@ -2,6 +2,7 @@
 #define GPU_TIMER_H__
 
 #include <cuda_runtime.h>
+#include "utils.h"
 
 struct GpuTimer
 {
@@ -10,31 +11,31 @@ struct GpuTimer
 
   GpuTimer()
   {
-    cudaEventCreate(&start);
-    cudaEventCreate(&stop);
+    checkCudaErrors(cudaEventCreate(&start));
+    checkCudaErrors(cudaEventCreate(&stop));
   }
 
   ~GpuTimer()
   {
-    cudaEventDestroy(start);
-    cudaEventDestroy(stop);
+    checkCudaErrors(cudaEventDestroy(start));
+    checkCudaErrors(cudaEventDestroy(stop));
   }
 
   void Start()
   {
-    cudaEventRecord(start, 0);
+    checkCudaErrors(cudaEventRecord(start, 0));
   }
 
   void Stop()
   {
-    cudaEventRecord(stop, 0);
+    checkCudaErrors(cudaEventRecord(stop, 0));
   }
 
   float Elapsed()
   {
     float elapsed;
-    cudaEventSynchronize(stop);
-    cudaEventElapsedTime(&elapsed, start, stop);
+    checkCudaErrors(cudaEventSynchronize(stop));
+    checkCudaErrors(cudaEventElapsedTime(&elapsed, start, stop));
     return elapsed;
   }
 };

@@ -1,5 +1,43 @@
 # Correctness cases and comparison criteria
 
+## MLX operations stage diagnostics
+
+`batch_mlx_ops IMAGE BATCH stages WARMUPS REPEATS same|varied` measures a fresh
+conversion in four completed stages: `input_prepare`, `compute`, `readback`,
+`cleanup`. For example, from this comparison directory:
+
+```bash
+MLX_ENABLE_TF32=0 ./build/mlx/batch_mlx_ops data/cinque_terre_small.jpg 64 stages 10 30 same
+```
+
+`input_prepare` includes GPU selection, creating/copying the MLX input and forcing
+its evaluation. `compute` includes compiled graph application (and first-use
+tracing/compilation), float32 operations, output
+uint8 conversion and evaluation. `readback` includes byte reinterpretation and
+copying output to the preallocated host buffer. `cleanup` releases input/output
+handles and the compiled function, then synchronizes; MLX may retain allocator cache memory. All four include
+their completion synchronization. Image loading, host batch/reference creation,
+validation, handle-count checks and reporting are outside the measured stages.
+Because cleanup releases the compiled function, every staged iteration includes
+graph tracing/compilation; the ordinary host scope can reuse it across warm-ups.
+
+The `BATCH_JSON` output adds `stage_samples_ms` and `stage_median_ms`, in milliseconds
+for the whole batch. `samples_ms` contains each iteration's sum of stage durations;
+`median_ms` is the median of those totals. Individual stage medians need not add
+to that total median. Every warm-up and sample checks exact output and released
+handles. `batch_mlx_ops_stages` registers a varied-batch CTest smoke check.
+
+On HPC, add `--include-mlx --profile-stages` to `run_hpc_batch_benchmarks.py` to add
+diagnostic cells alongside host/resident baselines. It verifies stage counts,
+medians and per-sample sums and pools stage medians across rounds. Historical run
+snapshots are unchanged. No new job is implied.
+
+These are synchronized host wall-clock diagnostics, not GPU-event timings or a
+direct measurement of PCIe bandwidth. Extra waits and forced input evaluation
+change scheduling versus the ordinary host path. Compare against its separately
+measured baseline; do not attribute all preparation/readback time to transfers
+or all compute time to GPU arithmetic. CPU/CUDA/Metal reject `stages` scope.
+
 With `GRAYSCALE_BUILD_MLX=ON`, run:
 
 ```bash
@@ -7,7 +45,9 @@ ctest --test-dir build/mlx --output-on-failure
 ```
 
 `test_grayscale.cpp` is built against each backend separately. The MLX tests require
-an accessible Apple GPU. Hand-computed anchors establish expected values; larger
+an accessible MLX GPU; the custom Metal variants require an Apple GPU. For CUDA
+MLX builds, select `-DGRAYSCALE_MLX_BACKENDS=mlx_ops` at configure time.
+Hand-computed anchors establish expected values; larger
 fixed-seed cases use the existing CPU reference with float contraction disabled.
 
 The existing CUDA driver compares its output with `referenceCalculation` using
@@ -46,6 +86,8 @@ The benchmark runner accepts `--include-compiled`, `--include-uncached-metal`,
 and `--rounds N`. It checks one trace for a fixed-shape compiled process, one
 setup for cached Metal, and warmups+repeats setups for uncached Metal. These
 counters validate host-side reuse, not GPU dispatch counts.
+`mlx_ops` now compiles its graph too; `mlx_compiled` is a compatibility alias,
+so including both no longer compares separate optimization strategies.
 
 Each of the four MLX correctness variants also exhaustively compares all
 16,777,216 RGB colors against the CPU reference, in 256 same-shape slices. This guards byte
@@ -73,6 +115,16 @@ batch correctness checks (batch 1/3, host/resident). CPU batch validation is als
 registered in CUDA-only/CPU builds. CUDA reuses the original kernel and stacks
 images vertically. Both GPU modes include allocation costs; resident mode
 excludes input upload and output readback. See the main README for details.
+
+`cuda_correctness` checks both CUDA launch entry points against hand-computed
+anchors and the CPU reference, with two inputs for each of ten shapes. Cases
+include single rows/columns, exact 32x32 blocks, partial blocks, non-square and
+stacked images. Output guard bytes detect writes past the image; invalid sizes
+and null input/output pointers must be rejected. Run these on an NVIDIA GPU:
+
+```bash
+ctest --test-dir build/cuda --output-on-failure -R 'cuda'
+```
 
 Inside an allocated HPC GPU job, `run_hpc_batch_benchmarks.py` runs CPU host,
 CUDA host, and CUDA resident cells with the same 1/4/16/64/256 batch sweep and

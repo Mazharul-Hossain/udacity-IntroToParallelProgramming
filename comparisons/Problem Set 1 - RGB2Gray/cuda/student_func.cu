@@ -2,7 +2,7 @@
 // Color to Greyscale Conversion
 
 // A common way to represent color images is known as RGBA - the color
-// is specified by how much Red, Grean and Blue is in it.
+// is specified by how much Red, Green and Blue is in it.
 // The 'A' stands for Alpha and is used for transparency, it will be
 // ignored in this homework.
 
@@ -28,11 +28,9 @@
 // single precision floating point constants and not double precision
 // constants.
 
-// You should fill in the kernel as well as set the block and grid sizes
-// so that the entire image is processed.
-
 #include "utils.h"
 #include "device_launch_parameters.h"
+#include <limits>
 
 const size_t blockWidth = 32; // threads per block on one dimension (32*32 total)
 
@@ -40,52 +38,53 @@ __global__ void rgba_to_greyscale(const uchar4 *const rgbaImage,
                                   unsigned char *const greyImage,
                                   size_t numRows, size_t numCols)
 {
-    // TODO
-    // Fill in the kernel to convert from color to greyscale
-    // the mapping from components of a uchar4 to RGBA is:
-    // .x -> R ; .y -> G ; .z -> B ; .w -> A
-    //
-    // The output (greyImage) at each pixel should be the result of
-    // applying the formula: output = .299f * R + .587f * G + .114f * B;
-    // Note: We will be ignoring the alpha channel for this conversion
+    // Adjacent x threads access adjacent pixels in the row-major image.
+    // Widen before multiplication so index arithmetic uses size_t throughout.
+    const size_t col = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    const size_t row = size_t(blockIdx.y) * blockDim.y + threadIdx.y;
 
-    // First create a mapping from the 2D block and grid locations
-    // to an absolute 2D location in the image, then use that to
-    // calculate a 1D offset
-
-    size_t i = (size_t)(threadIdx.x + blockDim.x * blockIdx.x);
-    size_t j = (size_t)(threadIdx.y + blockDim.y * blockIdx.y);
-
-    if ((i >= numRows) || (j >= numCols))
+    if ((row >= numRows) || (col >= numCols))
     {
         return;
     }
 
-    // expression must have pointer-to-object type but it has type "size_t" (aka "unsigned long")C/C++(142).
-    // Use linear indexing to access elements in the arrays
-    size_t idx = i * numCols + j;
+    const size_t idx = row * numCols + col;
 
     uchar4 rgba = rgbaImage[idx];
     float channelSum = .299f * rgba.x + .587f * rgba.y + .114f * rgba.z;
     greyImage[idx] = (unsigned char) channelSum;
 }
 
+// Shared submission path for the image driver and batch benchmarks.
+// The caller owns synchronization; launch errors are returned immediately.
+static cudaError_t launch_grayscale(const uchar4* rgba, unsigned char* gray,
+                                    size_t numRows, size_t numCols)
+{
+    if (!rgba || !gray || numRows == 0 || numCols == 0 ||
+        numRows > std::numeric_limits<size_t>::max() / sizeof(uchar4) / numCols)
+        return cudaErrorInvalidValue;
+
+    const dim3 blockSize(blockWidth, blockWidth, 1);
+    // Ceiling division without an extra block or overflow in dimension + 31.
+    const size_t gridCols = 1 + (numCols - 1) / blockWidth;
+    const size_t gridRows = 1 + (numRows - 1) / blockWidth;
+    if (gridCols > std::numeric_limits<unsigned int>::max() ||
+        gridRows > std::numeric_limits<unsigned int>::max())
+        return cudaErrorInvalidConfiguration;
+    const dim3 gridSize(static_cast<unsigned int>(gridCols),
+                        static_cast<unsigned int>(gridRows), 1);
+
+    // CUDA also validates the active device's grid and block limits at launch.
+    rgba_to_greyscale<<<gridSize, blockSize>>>(rgba, gray, numRows, numCols);
+    return cudaGetLastError();
+}
+
 void your_rgba_to_greyscale(const uchar4 *const h_rgbaImage, uchar4 *const d_rgbaImage,
                             unsigned char *const d_greyImage, size_t numRows, size_t numCols)
 {
-    // You must fill in the correct sizes for the blockSize and gridSize
-    // currently only one block with one thread is being launched
-
-    const dim3 blockSize(blockWidth, blockWidth, 1); // TODO
-
-    unsigned int gridRow = (unsigned int)((numRows / blockWidth) + 1);
-    unsigned int gridCol = (unsigned int)((numCols / blockWidth) + 1);
-    const dim3 gridSize(gridRow, gridCol, 1); // TODO
-
-    rgba_to_greyscale<<<gridSize, blockSize>>>(d_rgbaImage, d_greyImage, numRows, numCols);
-
-    cudaDeviceSynchronize();
-    checkCudaErrors(cudaGetLastError());
+    (void)h_rgbaImage; // The driver has already uploaded the input.
+    checkCudaErrors(launch_grayscale(d_rgbaImage, d_greyImage, numRows, numCols));
+    checkCudaErrors(cudaDeviceSynchronize());
 }
 
 // Batch entry point: concatenate images vertically and reuse the original kernel.
@@ -94,9 +93,5 @@ extern "C" int grayscale_cuda_launch(const uchar4* rgba, unsigned char* gray,
                                      int width, int height)
 {
     if (width < 1 || height < 1) return static_cast<int>(cudaErrorInvalidValue);
-    const dim3 block(blockWidth, blockWidth, 1);
-    const dim3 grid((static_cast<unsigned int>(height) + blockWidth - 1) / blockWidth,
-                    (static_cast<unsigned int>(width) + blockWidth - 1) / blockWidth, 1);
-    rgba_to_greyscale<<<grid, block>>>(rgba, gray, height, width);
-    return static_cast<int>(cudaGetLastError());
+    return static_cast<int>(launch_grayscale(rgba, gray, size_t(height), size_t(width)));
 }

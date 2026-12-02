@@ -35,7 +35,7 @@ contains
         if (width < 1 .or. height < 1) return
         if (int(width, int64)*int(height, int64) > int(huge(n), int64)) return
         if (mlx_device_count(MLX_DEVICES%gpu) < 1) then
-            write(error_unit, '(a)') 'No Apple GPU is accessible to MLX in this session.'
+            write(error_unit, '(a)') 'No GPU is accessible to MLX in this session.'
             status = 2_c_int
             return
         end if
