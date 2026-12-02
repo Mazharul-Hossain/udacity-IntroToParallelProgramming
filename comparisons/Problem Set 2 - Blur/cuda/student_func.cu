@@ -104,9 +104,26 @@
 #include "device_launch_parameters.h"
 #include <stdio.h>
 #include <algorithm>
+#include <limits>
 
 const int BLOCK_SIZE_X = 32;
 const int BLOCK_SIZE_Y = 32; // 32x32=1024 block size
+
+void cleanup();
+
+static cudaError_t validate_blur_dimensions(size_t rows, size_t cols, size_t filterWidth)
+{
+    if (rows == 0 || cols == 0 || filterWidth == 0 ||
+        filterWidth % 2 == 0 || filterWidth > 31)
+        return cudaErrorInvalidValue;
+    // Coordinates use int; leave room for partial blocks and halo loads.
+    const size_t maxCoordinate = std::numeric_limits<int>::max();
+    if (rows > maxCoordinate - BLOCK_SIZE_Y - filterWidth ||
+        cols > maxCoordinate - BLOCK_SIZE_X - filterWidth ||
+        rows > std::numeric_limits<size_t>::max() / sizeof(uchar4) / cols)
+        return cudaErrorInvalidValue;
+    return cudaSuccess;
+}
 
 __device__ void clamp(int &pos, int maxpos)
 {
@@ -146,7 +163,7 @@ __global__ void gaussian_blur_noshared(const unsigned char *const inputChannel,
     if (thread_2D_pos.x >= numCols || thread_2D_pos.y >= numRows)
         return;
 
-    int thread_1d_pos = thread_2D_pos.y * numCols + thread_2D_pos.x;
+    size_t thread_1d_pos = size_t(thread_2D_pos.y) * numCols + thread_2D_pos.x;
     int halfWidth = filterWidth / 2;
 
     float value_final = 0.0f;
@@ -160,7 +177,7 @@ __global__ void gaussian_blur_noshared(const unsigned char *const inputChannel,
             int image_c = static_cast<int>(thread_2D_pos.x + (x - halfWidth));
             clamp(image_c, numCols);
 
-            value_final += filter[y * filterWidth + x] * static_cast<float>(inputChannel[image_r * numCols + image_c]);
+            value_final += filter[y * filterWidth + x] * static_cast<float>(inputChannel[size_t(image_r) * numCols + image_c]);
         }
     }
     outputChannel[thread_1d_pos] = value_final;
@@ -199,7 +216,7 @@ __global__ void gaussian_blur(const unsigned char *const inputChannel,
     const int2 thread_2D_pos = make_int2(blockIdx.x * blockDim.x + threadIdx.x,
                                          blockIdx.y * blockDim.y + threadIdx.y);
 
-    int thread_1d_pos = thread_2D_pos.y * numCols + thread_2D_pos.x;
+    size_t thread_1d_pos = size_t(thread_2D_pos.y) * numCols + thread_2D_pos.x;
     int halfWidth = filterWidth / 2;
 
     int pos_to_load_from_x = thread_2D_pos.x - halfWidth;
@@ -211,20 +228,20 @@ __global__ void gaussian_blur(const unsigned char *const inputChannel,
     int pos_to_load_from_x_original = pos_to_load_from_x;
     int pos_to_load_from_y_original = pos_to_load_from_y;
 
-    sh_arr[threadIdx.y * (blockDim.x + filterWidth - 1) + threadIdx.x] = inputChannel[pos_to_load_from_y * numCols + pos_to_load_from_x];
+    sh_arr[threadIdx.y * (blockDim.x + filterWidth - 1) + threadIdx.x] = inputChannel[size_t(pos_to_load_from_y) * numCols + pos_to_load_from_x];
 
     if (threadIdx.y >= (blockDim.y - filterWidth + 1))
     {
         pos_to_load_from_y = thread_2D_pos.y + halfWidth;
         clamp(pos_to_load_from_y, numRows);
-        sh_arr[(threadIdx.y + filterWidth - 1) * (blockDim.x + filterWidth - 1) + threadIdx.x] = inputChannel[pos_to_load_from_y * numCols + pos_to_load_from_x_original];
+        sh_arr[(threadIdx.y + filterWidth - 1) * (blockDim.x + filterWidth - 1) + threadIdx.x] = inputChannel[size_t(pos_to_load_from_y) * numCols + pos_to_load_from_x_original];
     }
 
     if (threadIdx.x >= (blockDim.x - filterWidth + 1))
     {
         pos_to_load_from_x = thread_2D_pos.x + halfWidth;
         clamp(pos_to_load_from_x, numCols);
-        sh_arr[(threadIdx.y) * (blockDim.x + filterWidth - 1) + threadIdx.x + filterWidth - 1] = inputChannel[pos_to_load_from_y_original * numCols + pos_to_load_from_x];
+        sh_arr[(threadIdx.y) * (blockDim.x + filterWidth - 1) + threadIdx.x + filterWidth - 1] = inputChannel[size_t(pos_to_load_from_y_original) * numCols + pos_to_load_from_x];
     }
     if (threadIdx.x < (filterWidth - 1) && threadIdx.y < (filterWidth - 1))
     {
@@ -232,7 +249,7 @@ __global__ void gaussian_blur(const unsigned char *const inputChannel,
         pos_to_load_from_y = thread_2D_pos.y - halfWidth + blockDim.y;
         clamp(pos_to_load_from_x, numCols);
         clamp(pos_to_load_from_y, numRows);
-        sh_arr[(threadIdx.y + blockDim.y) * (blockDim.x + filterWidth - 1) + threadIdx.x + blockDim.x] = inputChannel[pos_to_load_from_y * numCols + pos_to_load_from_x];
+        sh_arr[(threadIdx.y + blockDim.y) * (blockDim.x + filterWidth - 1) + threadIdx.x + blockDim.x] = inputChannel[size_t(pos_to_load_from_y) * numCols + pos_to_load_from_x];
     }
 
     __syncthreads();
@@ -283,7 +300,7 @@ __global__ void separateChannels(const uchar4 *const inputImageRGBA,
     {
         return;
     }
-    int thread_1d_pos = thread_2D_pos.y * numCols + thread_2D_pos.x;
+    size_t thread_1d_pos = size_t(thread_2D_pos.y) * numCols + thread_2D_pos.x;
 
     redChannel[thread_1d_pos] = inputImageRGBA[thread_1d_pos].x;
     greenChannel[thread_1d_pos] = inputImageRGBA[thread_1d_pos].y;
@@ -303,7 +320,7 @@ __global__ void recombineChannels(const unsigned char *const redChannel,
     const int2 thread_2D_pos = make_int2(blockIdx.x * blockDim.x + threadIdx.x,
                                          blockIdx.y * blockDim.y + threadIdx.y);
 
-    const int thread_1D_pos = thread_2D_pos.y * numCols + thread_2D_pos.x;
+    const size_t thread_1D_pos = size_t(thread_2D_pos.y) * numCols + thread_2D_pos.x;
 
     // make sure we don't try and access memory outside the image
     // by having any threads mapped there return early
@@ -326,7 +343,9 @@ float *d_filter;
 void allocateMemoryAndCopyToGPU(const size_t numRowsImage, const size_t numColsImage,
                                 const float *const h_filter, const size_t filterWidth)
 {
-
+    checkCudaErrors(validate_blur_dimensions(numRowsImage, numColsImage, filterWidth));
+    if (!h_filter) checkCudaErrors(cudaErrorInvalidValue);
+    cleanup();
     // allocate memory for the three different channels
     // original
     checkCudaErrors(cudaMalloc(&d_red, sizeof(unsigned char) * numRowsImage * numColsImage));
@@ -354,9 +373,12 @@ void your_gaussian_blur(const uchar4 *const h_inputImageRGBA, uchar4 *const d_in
                         unsigned char *d_blueBlurred,
                         const int filterWidth)
 {
-
+    checkCudaErrors(validate_blur_dimensions(numRows, numCols, filterWidth));
+    if (!d_inputImageRGBA || !d_outputImageRGBA || !d_redBlurred ||
+        !d_greenBlurred || !d_blueBlurred || !d_red || !d_green || !d_blue || !d_filter)
+        checkCudaErrors(cudaErrorInvalidValue);
     // Set reasonable block size (i.e., number of threads per block)
-    const dim3 blockSize(BLOCK_SIZE_X, BLOCK_SIZE_Y, 1); // TODO
+    const dim3 blockSize(BLOCK_SIZE_X, BLOCK_SIZE_Y, 1);
 
     // Automatic blocksize calculation: suggests 1024
     /*int suggestedblocksize;
@@ -366,30 +388,30 @@ void your_gaussian_blur(const uchar4 *const h_inputImageRGBA, uchar4 *const d_in
 
     // Compute correct grid size (i.e., number of blocks per kernel launch)
     // from the image size and and block size.
-    unsigned int gridRow = (unsigned int)((numCols / BLOCK_SIZE_X) + 1);
-    unsigned int gridCol = (unsigned int)((numRows / BLOCK_SIZE_Y) + 1);
-    const dim3 gridSize(gridRow, gridCol, 1); // TODO
+    unsigned int gridRow = (unsigned int)(1 + (numCols - 1) / BLOCK_SIZE_X);
+    unsigned int gridCol = (unsigned int)(1 + (numRows - 1) / BLOCK_SIZE_Y);
+    const dim3 gridSize(gridRow, gridCol, 1);
 
-    // TODO: Launch a kernel for separating the RGBA image into different color channels
+    // Separate the RGBA image into color channels.
     separateChannels<<<gridSize, blockSize>>>(d_inputImageRGBA, numRows, numCols, d_red, d_green, d_blue);
 
-    // Call cudaDeviceSynchronize(), then call checkCudaErrors() immediately after
-    // launching your kernel to make sure that you didn't make any mistakes.
-    cudaDeviceSynchronize();
+    // Check submission first, then wait and check execution.
     checkCudaErrors(cudaGetLastError());
+    checkCudaErrors(cudaDeviceSynchronize());
 
     // size of the shared memory object
     int shared_size = (blockSize.x + filterWidth - 1) * (blockSize.y + filterWidth - 1) * sizeof(unsigned char);
 
-    // TODO: Call your convolution kernel here 3 times, once for each color channel.
+    // Blur each color channel and check each submission.
     gaussian_blur<<<gridSize, blockSize, shared_size>>>(d_red, d_redBlurred, numRows, numCols, d_filter, filterWidth);
+    checkCudaErrors(cudaGetLastError());
     gaussian_blur<<<gridSize, blockSize, shared_size>>>(d_green, d_greenBlurred, numRows, numCols, d_filter, filterWidth);
+    checkCudaErrors(cudaGetLastError());
     gaussian_blur<<<gridSize, blockSize, shared_size>>>(d_blue, d_blueBlurred, numRows, numCols, d_filter, filterWidth);
 
-    // Again, call cudaDeviceSynchronize(), then call checkCudaErrors() immediately after
-    // launching your kernel to make sure that you didn't make any mistakes.
-    cudaDeviceSynchronize();
+    // Check the final submission and wait for all three channel kernels.
     checkCudaErrors(cudaGetLastError());
+    checkCudaErrors(cudaDeviceSynchronize());
 
     // Occupancy calculation
     // int maxactiveblocks;
@@ -411,18 +433,19 @@ void your_gaussian_blur(const uchar4 *const h_inputImageRGBA, uchar4 *const d_in
                                                d_outputImageRGBA,
                                                numRows,
                                                numCols);
-    cudaDeviceSynchronize();
     checkCudaErrors(cudaGetLastError());
+    checkCudaErrors(cudaDeviceSynchronize());
 
     cleanup();
 }
 
 // Free all the memory that we allocated
-// TODO: make sure you free any arrays that you allocated
 void cleanup()
 {
     checkCudaErrors(cudaFree(d_red));
     checkCudaErrors(cudaFree(d_green));
     checkCudaErrors(cudaFree(d_blue));
     checkCudaErrors(cudaFree(d_filter));
+    d_red = d_green = d_blue = nullptr;
+    d_filter = nullptr;
 }

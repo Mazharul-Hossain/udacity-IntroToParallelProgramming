@@ -257,3 +257,17 @@ ModelManifest.xml
 /comparisons/Problem Set 1 - RGB2Gray/**/*.qdstrm
 /comparisons/Problem Set 1 - RGB2Gray/build*/
 /comparisons/Problem Set 1 - RGB2Gray/results/*/
+
+# Blur comparison generated outputs
+/comparisons/Problem Set 2 - Blur/*.png
+/comparisons/Problem Set 2 - Blur/cuda/HW2
+/comparisons/Problem Set 2 - Blur/**/*.mod
+/comparisons/Problem Set 2 - Blur/**/*.smod
+/comparisons/Problem Set 2 - Blur/**/__pycache__/
+/comparisons/Problem Set 2 - Blur/**/*.nsys-rep
+/comparisons/Problem Set 2 - Blur/**/*.qdstrm
+/comparisons/Problem Set 2 - Blur/build*/
+/comparisons/Problem Set 2 - Blur/results/*
+!/comparisons/Problem Set 2 - Blur/results/README.md
+!/comparisons/Problem Set 2 - Blur/results/summary.json
+!/comparisons/Problem Set 2 - Blur/results/benchmark-evidence.tar.gz

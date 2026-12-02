@@ -1,7 +1,11 @@
 #include <algorithm>
 #include <cassert>
 // for uchar4 struct
+#ifdef BLUR_PORTABLE_REFERENCE
+#include "blur.hpp"
+#else
 #include <cuda_runtime.h>
+#endif
 
 void channelConvolution(const unsigned char *const channel,
                         unsigned char *const channelBlurred,
