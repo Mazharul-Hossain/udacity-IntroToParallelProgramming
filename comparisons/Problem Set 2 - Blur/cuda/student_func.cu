@@ -344,7 +344,8 @@ void allocateMemoryAndCopyToGPU(const size_t numRowsImage, const size_t numColsI
                                 const float *const h_filter, const size_t filterWidth)
 {
     checkCudaErrors(validate_blur_dimensions(numRowsImage, numColsImage, filterWidth));
-    if (!h_filter) checkCudaErrors(cudaErrorInvalidValue);
+    if (!h_filter)
+        checkCudaErrors(cudaErrorInvalidValue);
     cleanup();
     // allocate memory for the three different channels
     // original

@@ -12,7 +12,7 @@ module grayscale_mlx_metal_backend
     integer, save :: cached_width = 0, cached_height = 0, setups = 0
 contains
     integer(c_int) function grayscale_mlx_convert(rgba, gray, width, height) &
-            result(status) bind(C, name='grayscale_mlx_convert')
+        result(status) bind(C, name='grayscale_mlx_convert')
         integer(c_int8_t), intent(in) :: rgba(4, *)
         integer(c_int8_t), intent(out) :: gray(*)
         integer(c_int), value, intent(in) :: width, height

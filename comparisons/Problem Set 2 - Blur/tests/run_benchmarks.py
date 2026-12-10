@@ -22,6 +22,7 @@ def digest(p):
 
 def main():
     root=Path(__file__).resolve().parents[1]
+    local_results=root.parents[1]/'.local-reports'/'comparisons'/root.name/'results'
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--platform',choices=['mac','hpc'],required=True)
     parser.add_argument('--build',type=Path,required=True)
@@ -33,7 +34,7 @@ def main():
         parser.error('--profile-stages on HPC requires --include-mlx')
     build=args.build.resolve()
     image=root/'data/cinque_terre_small.jpg'
-    record=args.output or root/'results'/(args.platform+'-batch-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
+    record=args.output or local_results/(args.platform+'-batch-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
     record.mkdir(parents=True,exist_ok=False)
     cells=[('cpu','host')]
     for backend in (['mlx_ops','mlx_metal'] if args.platform=='mac' else
@@ -47,7 +48,7 @@ def main():
     commands={'compiler':['c++','--version']}
     if args.platform=='mac':
         commands.update(machine=['system_profiler','SPHardwareDataType','SPDisplaysDataType','-json'],
-                        fortran=['gfortran','--version'],packages=['brew','list','--versions','mlx','mlx-c','opencv@4'])
+                        fortran=['gfortran','--version'],packages=['brew','list','--versions','mlx','mlx-c','opencv'])
     else:commands.update(cpu=['lscpu'],gpu=['nvidia-smi','-q'],cuda=['nvcc','--version'])
     for name,cmd in commands.items():(record/(name+'-info.txt')).write_text(output(cmd)+'\n')
     metadata=dict(started_utc=datetime.now(timezone.utc).isoformat(),hostname=platform.node(),os=platform.platform(),

@@ -21,6 +21,7 @@ def output(cmd):
 
 def main():
     root = Path(__file__).resolve().parents[1]
+    local_results = root.parents[1] / '.local-reports' / 'comparisons' / root.name / 'results'
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', type=Path, default=root / 'build/mlx')
     parser.add_argument('--input', type=Path, default=root / 'data/cinque_terre_small.jpg')
@@ -28,7 +29,7 @@ def main():
     parser.add_argument('--rounds', type=int, default=3)
     parser.add_argument('--warmups', type=int, default=10)
     parser.add_argument('--repeats', type=int, default=30)
-    parser.add_argument('--output', type=Path, default=root / 'results' /
+    parser.add_argument('--output', type=Path, default=local_results /
                         ('mac-batch-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')))
     args = parser.parse_args()
     if not 1 <= args.rounds <= 20 or not 1 <= args.warmups <= 1000000 or not 1 <= args.repeats <= 1000000:
@@ -52,7 +53,7 @@ def main():
         macos=platform.mac_ver()[0], logical_cpus=output(['sysctl', '-n', 'hw.ncpu']),
         clang=output(['/usr/bin/c++', '--version']).splitlines()[0],
         gfortran=output(['gfortran', '--version']).splitlines()[0],
-        packages=output(['brew', 'list', '--versions', 'mlx', 'mlx-c', 'opencv@4']),
+        packages=output(['brew', 'list', '--versions', 'mlx', 'mlx-c', 'opencv']),
         input=str(image), input_sha256=sha(image), batches=args.batches, rounds=args.rounds,
         warmups=args.warmups, repeats=args.repeats,
         environment={k: env[k] for k in ('MLX_ENABLE_TF32', 'OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS')},

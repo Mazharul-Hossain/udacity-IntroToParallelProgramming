@@ -26,49 +26,54 @@ int main(int argc, char **argv)
     double globalError = 0.0;
     bool useEpsCheck = false;
     const bool benchmark = argc > 1 && std::string(argv[1]) == "--benchmark";
-    if (benchmark) {
-        if (argc != 3 && argc != 5) {
+    if (benchmark)
+    {
+        if (argc != 3 && argc != 5)
+        {
             std::cerr << "Usage: " << argv[0]
                       << " --benchmark input_file [warmups repeats]" << std::endl;
             return 2;
         }
         input_file = argv[2];
-    } else switch (argc)
-    {
-    case 2:
-        input_file = std::string(argv[1]);
-        break;
-    case 3:
-        input_file = std::string(argv[1]);
-        output_file = std::string(argv[2]);
-        break;
-    case 4:
-        input_file = std::string(argv[1]);
-        output_file = std::string(argv[2]);
-        reference_file = std::string(argv[3]);
-        break;
-    case 6:
-        useEpsCheck = true;
-        input_file = std::string(argv[1]);
-        output_file = std::string(argv[2]);
-        reference_file = std::string(argv[3]);
-        perPixelError = atof(argv[4]);
-        globalError = atof(argv[5]);
-        break;
-    default:
-        std::cerr << "Usage: ./HW1 input_file [output_filename] [reference_filename] [perPixelError] [globalError]" << std::endl;
-        exit(1);
     }
-    
+    else
+        switch (argc)
+        {
+        case 2:
+            input_file = std::string(argv[1]);
+            break;
+        case 3:
+            input_file = std::string(argv[1]);
+            output_file = std::string(argv[2]);
+            break;
+        case 4:
+            input_file = std::string(argv[1]);
+            output_file = std::string(argv[2]);
+            reference_file = std::string(argv[3]);
+            break;
+        case 6:
+            useEpsCheck = true;
+            input_file = std::string(argv[1]);
+            output_file = std::string(argv[2]);
+            reference_file = std::string(argv[3]);
+            perPixelError = atof(argv[4]);
+            globalError = atof(argv[5]);
+            break;
+        default:
+            std::cerr << "Usage: ./HW1 input_file [output_filename] [reference_filename] [perPixelError] [globalError]" << std::endl;
+            exit(1);
+        }
+
     printf("Start main: %s\n", input_file.c_str());
 
     // load the image and give us our input and output pointers
     preProcess(&h_rgbaImage, &h_greyImage, &d_rgbaImage, &d_greyImage, input_file);
 
-    if (benchmark) {
+    if (benchmark)
+    {
         const int status = benchmarkGrayscale(h_rgbaImage, h_greyImage, numRows(), numCols(),
-                                             argc == 5 ? argv[3] : "10",
-                                             argc == 5 ? argv[4] : "100");
+                                              argc == 5 ? argv[3] : "10",
+                                              argc == 5 ? argv[4] : "100");
 #ifdef GRAYSCALE_USE_MLX
         grayscale_mlx_reset_cache();
 #endif
@@ -98,13 +103,15 @@ int main(int argc, char **argv)
 #elif defined(GRAYSCALE_USE_MLX)
     static_assert(sizeof(uchar4) == 4, "MLX requires packed RGBA bytes");
     const size_t maxPixels = static_cast<size_t>(std::numeric_limits<int>::max());
-    if (numCols() > maxPixels || numRows() > maxPixels / numCols()) {
+    if (numCols() > maxPixels || numRows() > maxPixels / numCols())
+    {
         std::cerr << "Image exceeds the MLX adapter's dimension limit." << std::endl;
         return 1;
     }
     int status = grayscale_mlx_convert(h_rgbaImage, h_greyImage,
-                                      static_cast<int>(numCols()), static_cast<int>(numRows()));
-    if (status != 0) {
+                                       static_cast<int>(numCols()), static_cast<int>(numRows()));
+    if (status != 0)
+    {
         std::cerr << "MLX grayscale conversion failed (status " << status << ")." << std::endl;
         grayscale_mlx_reset_cache();
         return status;

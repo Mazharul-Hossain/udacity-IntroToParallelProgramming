@@ -1,5 +1,11 @@
 # Repository Guidelines
 
+Agent handoffs and HPC scripts are local-only under the ignored `.codex/`
+directory. If `.codex/agent.md` exists, read it for current decisions and
+validation context. Detailed reports and logs live in the ignored
+`.local-reports/` directory; public summaries stay in comparison READMEs.
+Neither local directory is required in a fresh clone.
+
 ## Project Structure & Module Organization
 
 This repository contains Udacity CS344 CUDA exercises and proposed solutions.

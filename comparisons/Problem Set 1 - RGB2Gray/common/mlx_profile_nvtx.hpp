@@ -5,9 +5,11 @@
 #endif
 
 // No-op in ordinary builds. Nsight builds label stages without changing the graph.
-class MlxProfileRange {
+class MlxProfileRange
+{
 public:
-    explicit MlxProfileRange(const char* name) {
+    explicit MlxProfileRange(const char *name)
+    {
 #ifdef MLX_PROFILE_NVTX
         nvtxEventAttributes_t attributes = {};
         attributes.version = NVTX_VERSION;
@@ -19,11 +21,12 @@ public:
         (void)name;
 #endif
     }
-    ~MlxProfileRange() {
+    ~MlxProfileRange()
+    {
 #ifdef MLX_PROFILE_NVTX
         nvtxRangePop();
 #endif
     }
-    MlxProfileRange(const MlxProfileRange&) = delete;
-    MlxProfileRange& operator=(const MlxProfileRange&) = delete;
+    MlxProfileRange(const MlxProfileRange &) = delete;
+    MlxProfileRange &operator=(const MlxProfileRange &) = delete;
 };

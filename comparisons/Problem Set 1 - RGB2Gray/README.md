@@ -1,5 +1,10 @@
 # Problem Set 1 - RGB2Gray
 
+Detailed reports, logs and evidence are local-only under
+`.local-reports/comparisons/Problem Set 1 - RGB2Gray/results/` (from the repository root).
+This README retains the shareable summary; local reports are not needed to build
+or run the correctness tests.
+
 CPU, CUDA, MLX array operations, and custom Metal implementations of
 `uint8(0.299f*R + 0.587f*G + 0.114f*B)`, ignoring alpha and truncating the result.
 The CPU loop and CUDA kernel originate in the original descriptive Problem
@@ -24,6 +29,21 @@ cached and uncached Metal targets reuse the same adapter. Generated PNGs, the hi
 builds, and extracted benchmark records are excluded from Git. Use freshly built
 executables; the old binary is not runnable on this Mac.
 
+## OpenCV 5 migration
+
+Current builds require OpenCV 5 and C++17 (including CUDA host compilation).
+On macOS use `brew install opencv` and
+`-DOpenCV_DIR="$(brew --prefix opencv)/lib/cmake/opencv5"`. Reconfigure existing
+build directories with that path; old CMake caches may still select OpenCV 4.
+Algorithms and CPU arithmetic are unchanged. Earlier benchmark tables and frozen
+HPC jobs retain their recorded OpenCV 4 dependency; they do not qualify OpenCV 5
+on NVIDIA. Fresh OpenCV 5 HPC validation remains required.
+
+Local OpenCV 5.1.0 validation passed **14/14 tests** on CPU and Apple GPU
+backends. Decoded fixture pixels and CPU/MLX/Metal output pixels matched the
+OpenCV 4 baseline exactly. Fresh builds are in `build/opencv5`; the usual local
+build directories were also reconfigured to OpenCV 5.
+
 ## Build CPU and CUDA
 
 Requires CMake 3.25+, a C++ compiler and OpenCV development libraries
@@ -35,8 +55,8 @@ cmake --build build/cpu --parallel 4
 ./build/cpu/HW1_cpu data/cinque_terre_small.jpg
 ```
 
-On a Mac, dependencies are available through `brew install cmake opencv@4`.
-If needed, pass `-DOpenCV_DIR="$(brew --prefix opencv@4)/lib/cmake/opencv4"`.
+On a Mac, dependencies are available through `brew install cmake opencv`.
+If needed, pass `-DOpenCV_DIR="$(brew --prefix opencv)/lib/cmake/opencv5"`.
 
 CUDA requires an NVIDIA GPU/toolkit, on HPC or another NVIDIA machine:
 
@@ -54,8 +74,9 @@ Architecture 89 targets L40S; use the target GPU's architecture elsewhere.
 
 ## Build MLX on Apple Silicon
 
-Install `gcc`, `cmake`, `opencv@4`, and `mlx-c` with Homebrew. The tested versions
-were GFortran 16.2.0, OpenCV 4.14.0_12, MLX 0.32.4, and mlx-c 0.8.0. Python's
+Install `gcc`, `cmake`, `opencv`, and `mlx-c` with Homebrew. The tested versions
+are GFortran 16.2.0, OpenCV 5.1.0_2, MLX 0.32.4, and mlx-c 0.8.0.
+Earlier measurements below used OpenCV 4. Python's
 `mlx` package is not required. Use the same GFortran version for mlx-fortran and
 this project; Fortran module files depend on the producing compiler.
 
@@ -74,7 +95,7 @@ cmake -S . -B build/mlx -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_Fortran_COMPILER="$(command -v gfortran)" \
   -Dmlxf_DIR="$MLXF_REPO/install_grayscale/lib/cmake/mlxf" \
   -DMLXC_ROOT="$(brew --prefix mlx-c)" \
-  -DOpenCV_DIR="$(brew --prefix opencv@4)/lib/cmake/opencv4"
+  -DOpenCV_DIR="$(brew --prefix opencv)/lib/cmake/opencv5"
 cmake --build build/mlx --parallel 4
 ctest --test-dir build/mlx --output-on-failure
 
@@ -106,15 +127,25 @@ values. Those historical counts do not qualify the later compiled update on HPC.
 A fresh December 2 Mac Release build passed all **14 CPU/MLX tests**, including
 the four exhaustive RGB variants and the new stage diagnostic.
 
-- `mlx_ops` now saves an `mlx_compile` function and reuses its trace for fixed
-  input shapes. Both host and resident paths use it; reset releases the function.
+- `mlx_ops` saves an `mlx_compile` function for weighted channel products and
+  reuses its trace for fixed input shapes. Products are materialized before two
+  ordered additions and the uint8 cast. This prevents CUDA JIT multiply-add
+  contraction from changing CPU byte boundaries: RGB `(1,233,245)` must give165,
+  not164. The saved L40S binary used FFMA and a host float32 control reproduced
+  the discrepancy. Both host and resident paths use the corrected pipeline;
+  reset releases the function. L40S job55847746 validated this fix: all12 CPU,
+  native CUDA and compiled-MLX tests passed, including all16,777,216 RGB colors.
   RGB bytes are selected before casting, so alpha is never converted to float.
   `grayscale_mlx_compiled` is retained as a compatibility target using the same
   implementation; it is no longer an independent optimization comparison.
   Fresh input/output work executes each call. A callback trace count is not a
   GPU dispatch count. Historical tables below precede this December 1 change.
-  The updated implementation passed exhaustive Mac GPU correctness tests;
-  CUDA correctness, post-change dispatch counts and HPC speedups remain untested.
+  The updated implementation passed exhaustive Mac GPU correctness tests.
+  December 2 job55833022 passed native CUDA but failed all6 compiled MLX tests;
+  it is superseded by successful job55847746. Dispatch counts were not profiled.
+  The new batch64 host timings were4.837ms CPU,3.506ms CUDA and19.851ms MLX;
+  the remaining MLX host overhead is a performance limitation, not a passed
+  optimization claim. Standalone CUDA Compute Sanitizer coverage remains outstanding.
 - Metal saves its kernel, pixel-count array, and launch configuration for one
   width/height pair. New dimensions rebuild the cache; new images reuse setup,
   not previously computed grayscale pixels. The driver releases saved resources.
@@ -224,10 +255,10 @@ The copied run-local OpenCV installation and source/executable hashes are saved.
 The earlier Python 3.6 runner failure is retained separately; no numerical or
 measurement settings changed in the approved retry.
 
-[Selected results and settings](results/summary.json) remain directly readable.
-[Detailed evidence and archive instructions](results/README.md) preserve all nine
+Selected results and settings (local-only records) remain available locally.
+Detailed evidence and archive instructions (local-only records) preserve all nine
 records, raw samples, logs, source snapshots and earlier explanations
-without committing hundreds of separate generated files.
+in the ignored local report folder.
 
 ## Problem Set 1 completion
 
@@ -242,4 +273,4 @@ This is acceptance of the exercised public interfaces on the recorded toolchain,
 not a claim that every framework function, input contract, or device is correct.
 No further material gap was identified within this comparison's scope. Framework
 internals were not changed. The final test log, tested source hashes and acceptance
-record are included in the evidence archive and indexed in `results/summary.json`.
+record are included in the evidence archive and indexed in `.local-reports/comparisons/Problem Set 1 - RGB2Gray/results/summary.json`.

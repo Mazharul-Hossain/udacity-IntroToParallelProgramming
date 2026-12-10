@@ -14,7 +14,7 @@ contains
     end function grayscale_mlx_live_count
 
     integer(c_int) function grayscale_mlx_synchronize() result(status) &
-            bind(C, name='grayscale_mlx_synchronize')
+        bind(C, name='grayscale_mlx_synchronize')
         integer :: st
         call mlx_synchronize(status=st)
         status = int(st, c_int)

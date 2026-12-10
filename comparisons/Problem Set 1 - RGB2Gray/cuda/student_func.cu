@@ -52,12 +52,12 @@ __global__ void rgba_to_greyscale(const uchar4 *const rgbaImage,
 
     uchar4 rgba = rgbaImage[idx];
     float channelSum = .299f * rgba.x + .587f * rgba.y + .114f * rgba.z;
-    greyImage[idx] = (unsigned char) channelSum;
+    greyImage[idx] = (unsigned char)channelSum;
 }
 
 // Shared submission path for the image driver and batch benchmarks.
 // The caller owns synchronization; launch errors are returned immediately.
-static cudaError_t launch_grayscale(const uchar4* rgba, unsigned char* gray,
+static cudaError_t launch_grayscale(const uchar4 *rgba, unsigned char *gray,
                                     size_t numRows, size_t numCols)
 {
     if (!rgba || !gray || numRows == 0 || numCols == 0 ||
@@ -89,9 +89,10 @@ void your_rgba_to_greyscale(const uchar4 *const h_rgbaImage, uchar4 *const d_rgb
 
 // Batch entry point: concatenate images vertically and reuse the original kernel.
 // Submission only; the benchmark owns synchronization and transfer timing.
-extern "C" int grayscale_cuda_launch(const uchar4* rgba, unsigned char* gray,
+extern "C" int grayscale_cuda_launch(const uchar4 *rgba, unsigned char *gray,
                                      int width, int height)
 {
-    if (width < 1 || height < 1) return static_cast<int>(cudaErrorInvalidValue);
+    if (width < 1 || height < 1)
+        return static_cast<int>(cudaErrorInvalidValue);
     return static_cast<int>(launch_grayscale(rgba, gray, size_t(height), size_t(width)));
 }

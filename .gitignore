@@ -246,6 +246,9 @@ ModelManifest.xml
 
 .DS_Store
 
+# Project-local Python tooling environment
+/.venv/
+
 # RGB2Gray generated outputs and extracted benchmark records
 /comparisons/Problem Set 1 - RGB2Gray/*.png
 /comparisons/Problem Set 1 - RGB2Gray/data/HW1_*.png
@@ -256,7 +259,6 @@ ModelManifest.xml
 /comparisons/Problem Set 1 - RGB2Gray/**/*.nsys-rep
 /comparisons/Problem Set 1 - RGB2Gray/**/*.qdstrm
 /comparisons/Problem Set 1 - RGB2Gray/build*/
-/comparisons/Problem Set 1 - RGB2Gray/results/*/
 
 # Blur comparison generated outputs
 /comparisons/Problem Set 2 - Blur/*.png
@@ -267,7 +269,30 @@ ModelManifest.xml
 /comparisons/Problem Set 2 - Blur/**/*.nsys-rep
 /comparisons/Problem Set 2 - Blur/**/*.qdstrm
 /comparisons/Problem Set 2 - Blur/build*/
-/comparisons/Problem Set 2 - Blur/results/*
-!/comparisons/Problem Set 2 - Blur/results/README.md
-!/comparisons/Problem Set 2 - Blur/results/summary.json
-!/comparisons/Problem Set 2 - Blur/results/benchmark-evidence.tar.gz
+/.codex/issues
+
+# ToneMapping consumer outputs
+/comparisons/Problem Set 3 - ToneMapping/build*/
+/comparisons/Problem Set 3 - ToneMapping/*.png
+/comparisons/Problem Set 3 - ToneMapping/**/__pycache__/
+
+# RedEyeRemoval comparison outputs
+/comparisons/Problem Set 4 - RedEyeRemoval/build*/
+/comparisons/Problem Set 4 - RedEyeRemoval/*.png
+
+# Generated compiler, Python and profiler files across comparison backends
+/comparisons/**/*.mod
+/comparisons/**/*.smod
+/comparisons/**/__pycache__/
+/comparisons/**/*.nsys-rep
+/comparisons/**/*.ncu-rep
+/comparisons/**/*.qdstrm
+/comparisons/**/*.sqlite
+/comparisons/**/*.sqlite-shm
+/comparisons/**/*.sqlite-wal
+/.codex/**/__pycache__/
+
+# Local agent workspace and report storage (not versioned)
+/.codex/
+/.local-reports/
+/comparisons/*/results/

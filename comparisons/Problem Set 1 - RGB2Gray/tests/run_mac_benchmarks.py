@@ -29,11 +29,12 @@ def percentile(values, fraction):
 
 def main():
     source = Path(__file__).resolve().parents[1]
+    local_results = source.parents[1] / '.local-reports' / 'comparisons' / source.name / 'results'
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', type=Path, default=source / 'build/mlx')
     parser.add_argument('--input', type=Path, default=source / 'data/cinque_terre_small.jpg')
     parser.add_argument('--output', type=Path,
-                        default=source / 'results' / ('mac-timing-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')))
+                        default=local_results / ('mac-timing-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')))
     parser.add_argument('--warmups', type=int, default=20)
     parser.add_argument('--repeats', type=int, default=200)
     parser.add_argument('--rounds', type=int, default=3)
@@ -68,7 +69,7 @@ def main():
         'os': platform.platform(), 'macos': platform.mac_ver()[0],
         'apple_clang': output(['/usr/bin/c++', '--version']).splitlines()[0],
         'gfortran': output(['gfortran', '--version']).splitlines()[0],
-        'packages': output(['brew', 'list', '--versions', 'mlx', 'mlx-c', 'opencv@4']),
+        'packages': output(['brew', 'list', '--versions', 'mlx', 'mlx-c', 'opencv']),
         'cmake': output(['cmake', '--version']).splitlines()[0],
         'input': str(image), 'input_sha256': digest(image),
         'warmups_per_process': args.warmups, 'repetitions_per_process': args.repeats,

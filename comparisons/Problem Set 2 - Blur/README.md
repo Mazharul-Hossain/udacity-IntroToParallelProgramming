@@ -1,5 +1,10 @@
 # Problem Set 2 - Blur
 
+Detailed reports, logs and evidence are local-only under
+`.local-reports/comparisons/Problem Set 2 - Blur/results/` (from the repository root).
+This README retains the shareable summary; local reports are not needed to build
+or run the correctness tests.
+
 Consumer-level testing of mlx-fortran using the existing Udacity blur exercise.
 This is the **only active descriptive Blur folder**. The CPU implementation,
 CUDA kernels and fixtures were moved from `Problem Sets/Problem Set 2 - Blur`;
@@ -22,11 +27,33 @@ CMakeLists.txt
 As of December 1, `mlx_ops` uses `mlx_compile` for its array graph. RGB is sliced
 before conversion to float32, omitting alpha. A prepared image/filter configuration
 reuses the compiled function across resident steps; `blur_end` releases it. A new
-begin invalidates the function, so changed filters cannot reuse captured weights.
+begin invalidates the function. As of December 3, weights are runtime MLX array
+inputs, rather than captured float literals. This prevents generation of a new
+CUDA JIT kernel for each distinct filter coefficient. In job55833022, the full
+MLX test hit120seconds while new coefficient-specialized kernels kept appearing;
+image and stage checks passed. The cached sources include tiny31x31 Gaussian
+coefficients, identifying the expensive large-filter path. The revised code
+retains exact arithmetic order and the120second test limit. Set
+`BLUR_TEST_PROGRESS=1` for per-case progress and elapsed seconds.
 Host/stage timings include graph compilation and cleanup on every conversion;
 resident timings amortize them. Historical measurements below used uncompiled
 operations. The update passed exact Mac GPU tests; NVIDIA correctness, dispatch
 counts and performance still require validation.
+
+## OpenCV 5 migration
+
+Current builds require OpenCV 5 and C++17 (including CUDA host compilation).
+On macOS use `brew install opencv` and
+`-DOpenCV_DIR="$(brew --prefix opencv)/lib/cmake/opencv5"`. Reconfigure existing
+build directories with that path; old CMake caches may still select OpenCV 4.
+Algorithms and CPU arithmetic are unchanged. Earlier benchmark tables and frozen
+HPC jobs retain their recorded OpenCV 4 dependency; they do not qualify OpenCV 5
+on NVIDIA. Fresh OpenCV 5 HPC validation remains required.
+
+Local OpenCV 5.1.0 validation passed **7/7 tests** on CPU and Apple GPU
+backends. Decoded fixture pixels and CPU/MLX/Metal output pixels matched the
+OpenCV 4 baseline exactly. Fresh builds are in `build/opencv5`; the usual local
+build directories were also reconfigured to OpenCV 5.
 
 ## Build and run
 
@@ -38,7 +65,7 @@ cmake -S . -B build/mlx -DCMAKE_BUILD_TYPE=Release -DBLUR_BUILD_MLX=ON \
   -DCMAKE_Fortran_COMPILER="$(command -v gfortran)" \
   -Dmlxf_DIR="$MLXF_REPO/install_grayscale/lib/cmake/mlxf" \
   -DMLXC_ROOT="$(brew --prefix mlx-c)" \
-  -DOpenCV_DIR="$(brew --prefix opencv@4)/lib/cmake/opencv4"
+  -DOpenCV_DIR="$(brew --prefix opencv)/lib/cmake/opencv5"
 cmake --build build/mlx --parallel 4
 ctest --test-dir build/mlx --output-on-failure
 INPUT="data/cinque_terre_small.jpg"
@@ -114,9 +141,12 @@ new inputs, release/reinitialization, and return of tracked MLX handles to basel
 The supplied image is a separate CTest case. Current Mac CPU/compiled-ops/Metal
 checks pass 7/7. They also reject invalid filter widths and extreme MLX shapes
 before allocation; the CPU oracle arithmetic is unchanged. Earlier L40S job
-55814980 passed CPU/CUDA/uncompiled-ops checks with CUDA 13.0. Current native CUDA
-kernel/adapter sources match that run. Compiled-ops application validation on
-L40S and CUDA Compute Sanitizer checks remain outstanding. Finite application
+55814980 passed CPU/CUDA/uncompiled-ops checks with CUDA13.0. Job55833022 also
+passed current CPU/CUDA checks, but compiled-ops full correctness timed out;
+its image and stage checks passed. Repeat job55847746 passed all7 tests after
+the December3 weight-input fix; full MLX correctness completed in35.33seconds
+under the unchanged120second limit. CPU/CUDA/MLX host/resident/stage smoke checks
+also passed. CUDA Compute Sanitizer coverage remains outstanding. Finite application
 cases are not a general framework correctness guarantee.
 
 MLX operations represent `[channel,x,y,image]`, pad only x/y with `mode='edge'`,
@@ -157,7 +187,7 @@ excluded; rates derive from pooled median batch latency.
 The Mac was interactive; clocks/thermals and host load were not controlled.
 Resident rates can be lower than host rates in separate noisy processes. A zero
 tracked-handle delta does not prove absence of native runtime memory growth.
-Current machine/settings and rates are recorded in [results](results/README.md).
+Current machine/settings and rates are recorded in results (local-only records).
 
 ## Historical HPC execution (November 27)
 
@@ -200,7 +230,7 @@ and numerical test driver matched the moved versions at consolidation. Later
 CUDA checks and validation fixes are described above. Old source paths in
 historical records refer to that frozen snapshot, not a current build dependency.
 See the comparison report indexed in
-`results/summary.json` for hashes, changes and the test mapping.
+`.local-reports/comparisons/Problem Set 2 - Blur/results/summary.json` for hashes, changes and the test mapping.
 
 ## Mac/HPC measurements — 2026-11-27
 
@@ -245,8 +275,8 @@ utilization. GPU job **55786370** completed **0:0** in **44 seconds** on `cn180`
 CTest cases passed before all 27 benchmark processes. The earlier pending state
 is retained in the evidence; no retry was needed.
 
-[Selected results and migration comparison](results/summary.json) and the
-[evidence guide](results/README.md) retain hashes, source snapshots, raw samples,
+Selected results and migration comparison (local-only records) and the
+evidence guide (local-only records) retain hashes, source snapshots, raw samples,
 validation and build logs. No mlx-fortran defect was reproduced in these tested
 consumer workflows. These archived measurements precede the later compiled-ops
 and validation changes described above.

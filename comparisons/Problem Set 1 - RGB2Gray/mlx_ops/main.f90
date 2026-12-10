@@ -1,14 +1,14 @@
 module grayscale_mlx_ops_backend
     use, intrinsic :: iso_c_binding, only: c_int, c_int8_t
-    use mlxf, only: mlx_array, mlx_function, mlx_compile, mlx_astype, MLX_DTYPES
-    use mlx_grayscale_graph, only: weighted_gray
+    use mlxf, only: mlx_array, mlx_function, mlx_compile, mlx_astype, mlx_eval, reshape, MLX_DTYPES
+    use mlx_grayscale_graph, only: weighted_channels
     use mlx_grayscale_support, only: prepare_rgba, copy_gray
     implicit none
     type(mlx_function), save :: compiled
     logical, save :: ready = .false.
 contains
     integer(c_int) function grayscale_mlx_convert(rgba, gray, width, height) &
-            result(status) bind(C, name='grayscale_mlx_convert')
+        result(status) bind(C, name='grayscale_mlx_convert')
         integer(c_int8_t), intent(in) :: rgba(4, *)
         integer(c_int8_t), intent(out) :: gray(*)
         integer(c_int), value, intent(in) :: width, height
@@ -27,7 +27,7 @@ contains
         integer(c_int), intent(out) :: status
         type(mlx_function) :: callback
         type(mlx_array), allocatable :: outputs(:)
-        integer :: st
+        integer :: st, n
         if (.not. ready) then
             callback = mlx_function(grayscale_graph)
             ! Fixed-shape compilation retraces for new shapes, reuses fresh data.
@@ -36,15 +36,24 @@ contains
         end if
         call compiled%apply([input], outputs, status=st)
         status = int(st, c_int)
-        if (st == 0) output = outputs(1)
+        if (st /= 0) return
+        ! CUDA JIT contracts multiply+add to FMA. Round all products to float32
+        ! first, then add left-to-right as the CPU oracle does (-ffp-contract=off).
+        call mlx_eval(outputs, status=st)
+        status = int(st, c_int)
+        if (st /= 0) return
+        n = int(input%size() / 4)
+        output = outputs(1) + outputs(2)
+        output = output + outputs(3)
+        output = mlx_astype(reshape(output, [n]), MLX_DTYPES%uint8)
     end subroutine resident_graph
 
     subroutine grayscale_graph(inputs, outputs, status)
         type(mlx_array), intent(in) :: inputs(:)
         type(mlx_array), allocatable, intent(out) :: outputs(:)
         integer, intent(out) :: status
-        allocate(outputs(1))
-        outputs(1) = mlx_astype(weighted_gray(inputs(1)), MLX_DTYPES%uint8)
+        allocate(outputs(3))
+        call weighted_channels(inputs(1), outputs(1), outputs(2), outputs(3))
         status = 0
     end subroutine grayscale_graph
 
