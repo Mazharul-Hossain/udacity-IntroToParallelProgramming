@@ -296,3 +296,6 @@ ModelManifest.xml
 /.codex/
 /.local-reports/
 /comparisons/*/results/
+
+# Histogram comparison generated builds
+/comparisons/Problem Set 5 - Histogram/build*/
