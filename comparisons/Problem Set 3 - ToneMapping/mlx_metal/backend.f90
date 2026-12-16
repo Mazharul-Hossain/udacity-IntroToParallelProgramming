@@ -1,10 +1,10 @@
 module tone_backend
     use, intrinsic :: iso_fortran_env, only: int32
-    use mlxf, only: mlx_array,mlx_metal_kernel,mlx_metal_kernel_spec,mlx_from,MLX_DTYPES
+    use mlxf, only: mlx_array,mlx_custom_kernel,mlx_custom_kernel_spec,mlx_from,MLX_DTYPES
     implicit none
     private
     public :: prepare,execute,release
-    type(mlx_metal_kernel),save :: partial_kernel,reduce_kernel,hist_kernel,scan_kernel
+    type(mlx_custom_kernel),save :: partial_kernel,reduce_kernel,hist_kernel,scan_kernel
     type(mlx_array),save :: meta
     character(len=:),allocatable,save :: partial_source,reduce_source,hist_source,scan_source
     integer,parameter :: histogram_chunk=1024
@@ -35,7 +35,7 @@ contains
     subroutine prepare(n,b,m,status)
         integer,intent(in) :: n,b,m
         integer,intent(out) :: status
-        type(mlx_metal_kernel_spec) :: p,r,h,s
+        type(mlx_custom_kernel_spec) :: p,r,h,s
         integer :: groups
         call load_source('partial.metal',partial_source,status)
         if(status/=0)return
@@ -51,23 +51,23 @@ contains
         p%input_names=[character(len=4)::'lum','meta'];p%output_names=['partial']
         p%output_shapes=[2,groups,b];p%output_dtypes=[MLX_DTYPES%float32]
         p%grid=[256*groups*b,1,1];p%threadgroup=[256,1,1]
-        partial_kernel=mlx_metal_kernel(p)
+        partial_kernel=mlx_custom_kernel(p)
         r%name='tone_limits';r%source=reduce_source
         r%input_names=[character(len=7)::'partial','meta'];r%output_names=['limits']
         r%output_shapes=[2,b];r%output_dtypes=[MLX_DTYPES%float32]
         r%grid=[256*b,1,1];r%threadgroup=[256,1,1]
-        reduce_kernel=mlx_metal_kernel(r)
+        reduce_kernel=mlx_custom_kernel(r)
         h%name='tone_hist';h%source=hist_source
         h%input_names=[character(len=6)::'lum','limits','meta'];h%output_names=['hist']
         h%output_shapes=[m,b];h%output_dtypes=[MLX_DTYPES%uint32]
         h%grid=[256*((n+histogram_chunk-1)/histogram_chunk)*b,1,1];h%threadgroup=[256,1,1]
         h%atomic_outputs=.true.;h%init_value=0.
-        hist_kernel=mlx_metal_kernel(h)
+        hist_kernel=mlx_custom_kernel(h)
         s%name='tone_scan';s%source=scan_source
         s%input_names=[character(len=4)::'hist','meta'];s%output_names=['cdf']
         s%output_shapes=[m,b];s%output_dtypes=[MLX_DTYPES%uint32]
         s%grid=[256*b,1,1];s%threadgroup=[256,1,1]
-        scan_kernel=mlx_metal_kernel(s)
+        scan_kernel=mlx_custom_kernel(s)
         status=0
     end subroutine
 

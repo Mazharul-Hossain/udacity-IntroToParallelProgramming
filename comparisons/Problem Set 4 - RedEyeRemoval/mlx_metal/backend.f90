@@ -1,10 +1,10 @@
 module eye_backend
     use, intrinsic :: iso_fortran_env, only: int32
-    use mlxf, only: mlx_array, mlx_metal_kernel, mlx_metal_kernel_spec, mlx_from, MLX_DTYPES
+    use mlxf, only: mlx_array, mlx_custom_kernel, mlx_custom_kernel_spec, mlx_from, MLX_DTYPES
     implicit none
     private
     public :: prepare,execute,release
-    type(mlx_metal_kernel), save :: kernel
+    type(mlx_custom_kernel), save :: kernel
     type(mlx_array), save :: meta
     type(mlx_array), allocatable, save :: passes(:)
     character(len=:), allocatable, save :: source
@@ -12,7 +12,7 @@ contains
     subroutine prepare(n,b,status)
         integer, intent(in) :: n,b
         integer, intent(out) :: status
-        type(mlx_metal_kernel_spec) :: spec
+        type(mlx_custom_kernel_spec) :: spec
         integer :: unit,bytes,stages,run,i
         status=0
         if(.not.allocated(source))then
@@ -53,7 +53,7 @@ contains
         spec%output_dtypes=[MLX_DTYPES%uint32,MLX_DTYPES%uint32]
         spec%grid=[n*b,1,1]
         spec%threadgroup=[256,1,1]
-        kernel=mlx_metal_kernel(spec)
+        kernel=mlx_custom_kernel(spec)
     end subroutine
     subroutine execute(keys,positions,sorted_keys,sorted_positions,n,b,status)
         type(mlx_array), intent(in) :: keys,positions

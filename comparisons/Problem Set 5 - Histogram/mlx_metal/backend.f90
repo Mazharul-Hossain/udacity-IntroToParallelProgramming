@@ -1,16 +1,16 @@
 module histogram_backend
-    use mlxf, only: mlx_array, mlx_metal_kernel, mlx_metal_kernel_spec, mlx_from, MLX_DTYPES
+    use mlxf, only: mlx_array, mlx_custom_kernel, mlx_custom_kernel_spec, mlx_from, MLX_DTYPES
     implicit none
     private
     public :: prepare,execute,release
-    type(mlx_metal_kernel), save :: kernel
+    type(mlx_custom_kernel), save :: kernel
     type(mlx_array), save :: meta
     character(len=:), allocatable, save :: source
 contains
     subroutine prepare(n,bins,frames,status)
         integer, intent(in) :: n,bins,frames
         integer, intent(out) :: status
-        type(mlx_metal_kernel_spec) :: spec
+        type(mlx_custom_kernel_spec) :: spec
         integer :: unit,bytes
         status=0
         bytes=0
@@ -39,7 +39,7 @@ contains
         spec%threadgroup=[256,1,1]
         spec%atomic_outputs=.true.
         spec%init_value=0.
-        kernel=mlx_metal_kernel(spec)
+        kernel=mlx_custom_kernel(spec)
     end subroutine
     subroutine execute(values,counts,n,bins,frames,status)
         type(mlx_array), intent(in) :: values

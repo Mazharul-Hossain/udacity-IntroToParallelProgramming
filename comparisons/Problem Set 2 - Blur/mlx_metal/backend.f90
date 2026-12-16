@@ -1,9 +1,9 @@
 module blur_backend
     use, intrinsic :: iso_fortran_env, only: real32,int32
-    use mlxf, only: mlx_array,mlx_metal_kernel,mlx_metal_kernel_spec,mlx_from, &
+    use mlxf, only: mlx_array,mlx_custom_kernel,mlx_custom_kernel_spec,mlx_from, &
         reshape,MLX_DTYPES
     implicit none
-    type(mlx_metal_kernel), save :: kernel
+    type(mlx_custom_kernel), save :: kernel
     type(mlx_array), save :: weights,info
     character(len=:),allocatable,save :: source
     integer,save :: n=0
@@ -12,7 +12,7 @@ contains
         integer,intent(in) :: width,height,batch,k
         real(real32),intent(in) :: filter(:)
         integer,intent(out) :: status
-        type(mlx_metal_kernel_spec) :: spec
+        type(mlx_custom_kernel_spec) :: spec
         integer :: unit,length
         status=1
         if(.not.allocated(source))then
@@ -42,7 +42,7 @@ contains
         spec%output_dtypes=[MLX_DTYPES%uint8]
         spec%grid=[n,1,1]
         spec%threadgroup=[256,1,1]
-        kernel=mlx_metal_kernel(spec)
+        kernel=mlx_custom_kernel(spec)
         weights=mlx_from(filter)
         info=mlx_from(int([width,height,batch,k],int32))
         status=0

@@ -1,13 +1,13 @@
 module grayscale_mlx_metal_backend
     use, intrinsic :: iso_c_binding, only: c_int, c_int8_t
     use, intrinsic :: iso_fortran_env, only: error_unit, int32
-    use mlxf, only: mlx_array, mlx_metal_kernel, mlx_metal_kernel_spec, &
+    use mlxf, only: mlx_array, mlx_custom_kernel, mlx_custom_kernel_spec, &
         mlx_from, mlx_last_error, MLX_DTYPES
     use mlx_grayscale_support, only: prepare_rgba, copy_gray
     implicit none
     ! Read source once; warm-up excludes file I/O and first compilation from samples.
     character(len=:), allocatable, save :: kernel_source
-    type(mlx_metal_kernel), save :: cached_kernel
+    type(mlx_custom_kernel), save :: cached_kernel
     type(mlx_array), save :: cached_count
     integer, save :: cached_width = 0, cached_height = 0, setups = 0
 contains
@@ -40,7 +40,7 @@ contains
     subroutine prepare_kernel(width, height, n, status)
         integer, intent(in) :: width, height, n
         integer(c_int), intent(out) :: status
-        type(mlx_metal_kernel_spec) :: spec
+        type(mlx_custom_kernel_spec) :: spec
         integer :: unit, length, st
         status = 0_c_int
 #ifndef GRAYSCALE_METAL_NO_CACHE
@@ -76,7 +76,7 @@ contains
         ! Explicitly release the previous shape's resources before replacing them.
         call cached_kernel%kill()
         call cached_count%kill()
-        cached_kernel = mlx_metal_kernel(spec)
+        cached_kernel = mlx_custom_kernel(spec)
         cached_count = mlx_from(int(n, int32))
         cached_width = width
         cached_height = height
