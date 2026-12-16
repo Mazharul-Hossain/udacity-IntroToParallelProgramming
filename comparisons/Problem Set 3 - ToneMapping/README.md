@@ -43,11 +43,12 @@ From this directory, using the existing Mac dependencies and installed
 mlx-fortran consumer package:
 
 ```bash
-MLXF_REPO="$HOME/Documents/GitHub/mlx-fortran"
+MLXF_PREFIX="/absolute/path/to/current/mlx-fortran-install"
+MLXC_PREFIX="/absolute/path/to/matching/mlx-c-prefix"
 cmake -S . -B build/mac -DCMAKE_BUILD_TYPE=Release -DTONE_BUILD_MLX=ON \
   -DCMAKE_Fortran_COMPILER="$(command -v gfortran)" \
-  -Dmlxf_DIR="$MLXF_REPO/install_grayscale/lib/cmake/mlxf" \
-  -DMLXC_ROOT="$(brew --prefix mlx-c)" \
+  -Dmlxf_DIR="$MLXF_PREFIX/lib/cmake/mlxf" \
+  -DMLXC_ROOT="$MLXC_PREFIX" \
   -DOpenCV_DIR="$(brew --prefix opencv)/lib/cmake/opencv5"
 cmake --build build/mac --parallel 4
 ctest --test-dir build/mac --output-on-failure
@@ -273,3 +274,51 @@ allocation was consumed by that preflight failure.
 Selected summary (local-only records) and evidence instructions (local-only records)
 preserve the original source comparison, CUDA patch, raw measurements, exact
 source snapshot, compiler/package identity and current job state. Framework changes are outside this comparison.
+
+## Current framework API
+
+The Metal consumer uses `mlx_custom_kernel` and `mlx_custom_kernel_spec`, as
+exported by mlx-fortran `6a12aae`. Rebuild and install that framework before
+configuring a fresh comparison build; the older `install_grayscale` binaries
+used for historical results do not provide this API. Set `MLXF_PREFIX` to the
+current installation and `MLXC_PREFIX` to the same dependency prefix used to
+build it. Keep the framework and its mlx-c headers/library together.
+
+MLX 0.32.5 and upstream mlx-c `3a68346` are the pair used for local API
+validation. Historical timing tables above retain their original provenance.
+Benchmark metadata now hashes the framework selected by the comparison's CMake
+cache instead of assuming an installation directory.
+
+On December 16, 2026, a fresh Apple M3 Pro Release build against framework
+`6a12aae` with the test-harness fixes passed **6/6 CTests**, covering CPU,
+`mlx_ops` and `mlx_metal`. Framework Debug and Release gates each passed
+16/16 tests. Numerical tolerances are unchanged. This validates the current
+API locally; the L40S results below validate the updated stack on NVIDIA.
+
+## L40S validation — December 16, 2026
+
+Jobs **56023654–56023657** completed with exit **0:0**. After the framework passed 16/16
+CTests, this comparison passed **7/7 CTests** for CPU, CUDA and `mlx_ops`. Memcheck,
+Racecheck and Synccheck reported zero errors; Memcheck found no leaks and Racecheck no
+hazards or warnings. Sanitizer workloads were bounded. Metal remains validated
+separately on the Mac.
+
+The shared benchmark node was `cn175` (`fsitgl-hpc175p`), with one L40S, GCC/GFortran
+15.2, CUDA 13.0.88, driver 595.112.13 and OpenCV 5.1. Dependencies were MLX 0.32.5,
+mlx-c `3a68346`, and mlx-fortran `6a12aae` plus the tested runtime-version exception and
+NFS test-fixture fixes. Numerical thresholds are unchanged. Median batch latencies below
+are **milliseconds**; each cell pools 30 samples (three rounds, three warmups and 10
+measured calls per round). Host and resident retain the scopes defined above; clocks and
+host load were uncontrolled. Earlier tables retain their historical source/software
+identities.
+
+| Batch | CPU host | CUDA host | MLX ops host | CUDA resident | MLX ops resident |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.323 | 0.157 | 2.079 | 0.016 | 1.120 |
+| 4 | 1.291 | 0.253 | 2.369 | 0.021 | 1.285 |
+| 16 | 5.203 | 0.684 | 3.846 | 0.038 | 1.587 |
+
+Against the December 7 OpenCV 5 run, batch-16 MLX host latency increased from 2.940 to
+3.846 ms (+31%) and resident latency from 0.968 to 1.587 ms (+64%). CPU and resident
+CUDA were approximately unchanged. This is an observed MLX performance regression across
+snapshots, requiring controlled comparison/profiling before attributing a cause.

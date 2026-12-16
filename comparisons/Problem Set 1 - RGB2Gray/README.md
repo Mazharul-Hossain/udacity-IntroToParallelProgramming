@@ -74,27 +74,31 @@ Architecture 89 targets L40S; use the target GPU's architecture elsewhere.
 
 ## Build MLX on Apple Silicon
 
-Install `gcc`, `cmake`, `opencv`, and `mlx-c` with Homebrew. The tested versions
-are GFortran 16.2.0, OpenCV 5.1.0_2, MLX 0.32.4, and mlx-c 0.8.0.
+Install `gcc`, `cmake`, `opencv`, and `mlx` with Homebrew, and build a matching
+mlx-c dependency prefix. The current API validation uses GFortran 16.2.0,
+OpenCV 5.1.0_2, MLX 0.32.5, and upstream mlx-c `3a68346`.
+The older Homebrew mlx-c 0.8.0 installation is not the dependency used here.
 Earlier measurements below used OpenCV 4. Python's
 `mlx` package is not required. Use the same GFortran version for mlx-fortran and
 this project; Fortran module files depend on the producing compiler.
 
 ```bash
 MLXF_REPO="$HOME/Documents/GitHub/mlx-fortran"
-cmake -S "$MLXF_REPO" -B "$MLXF_REPO/build_grayscale" \
+MLXF_PREFIX="$MLXF_REPO/install_comparisons"
+MLXC_PREFIX="/absolute/path/to/matching/mlx-c-prefix"
+cmake -S "$MLXF_REPO" -B "$MLXF_REPO/build_comparisons" \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DFORTLS=OFF \
   -DCMAKE_Fortran_COMPILER="$(command -v gfortran)" \
-  -DMLXC_ROOT="$(brew --prefix mlx-c)" \
-  -DCMAKE_INSTALL_PREFIX="$MLXF_REPO/install_grayscale"
-cmake --build "$MLXF_REPO/build_grayscale" --parallel 4
-cmake --install "$MLXF_REPO/build_grayscale" --component mlxf
+  -DMLXC_ROOT="$MLXC_PREFIX" \
+  -DCMAKE_INSTALL_PREFIX="$MLXF_PREFIX"
+cmake --build "$MLXF_REPO/build_comparisons" --parallel 4
+cmake --install "$MLXF_REPO/build_comparisons" --component mlxf
 
 cmake -S . -B build/mlx -DCMAKE_BUILD_TYPE=Release \
   -DGRAYSCALE_BUILD_MLX=ON \
   -DCMAKE_Fortran_COMPILER="$(command -v gfortran)" \
-  -Dmlxf_DIR="$MLXF_REPO/install_grayscale/lib/cmake/mlxf" \
-  -DMLXC_ROOT="$(brew --prefix mlx-c)" \
+  -Dmlxf_DIR="$MLXF_PREFIX/lib/cmake/mlxf" \
+  -DMLXC_ROOT="$MLXC_PREFIX" \
   -DOpenCV_DIR="$(brew --prefix opencv)/lib/cmake/opencv5"
 cmake --build build/mlx --parallel 4
 ctest --test-dir build/mlx --output-on-failure
@@ -110,8 +114,8 @@ the checkout moves. An inaccessible Apple GPU is an error, not a CPU fallback.
 
 For NVIDIA, use a CUDA-enabled mlx-fortran/mlx-c installation and add
 `-DGRAYSCALE_MLX_BACKENDS=mlx_ops` when configuring this project. Custom Metal
-targets require Apple hardware. The compiled `mlx_ops` update still needs L40S
-application validation; earlier uncompiled `mlx_ops` passed on L40S.
+targets require Apple hardware. The compiled `mlx_ops` path passed L40S
+application validation on December 16, 2026; results are recorded below.
 
 ## Correctness and implementation details
 
@@ -274,3 +278,53 @@ not a claim that every framework function, input contract, or device is correct.
 No further material gap was identified within this comparison's scope. Framework
 internals were not changed. The final test log, tested source hashes and acceptance
 record are included in the evidence archive and indexed in `.local-reports/comparisons/Problem Set 1 - RGB2Gray/results/summary.json`.
+
+## Current framework API
+
+The Metal consumer uses `mlx_custom_kernel` and `mlx_custom_kernel_spec`, as
+exported by mlx-fortran `6a12aae`. Rebuild and install that framework before
+configuring a fresh comparison build; the older `install_grayscale` binaries
+used for historical results do not provide this API. Set `MLXF_PREFIX` to the
+current installation and `MLXC_PREFIX` to the same dependency prefix used to
+build it. Keep the framework and its mlx-c headers/library together.
+
+MLX 0.32.5 and upstream mlx-c `3a68346` are the pair used for local API
+validation. Historical timing tables above retain their original provenance.
+Benchmark metadata now hashes the framework selected by the comparison's CMake
+cache instead of assuming an installation directory.
+
+On December 16, 2026, a fresh Apple M3 Pro Release build against framework
+`6a12aae` with the test-harness fixes passed **14/14 CTests**, covering CPU,
+`mlx_ops` and `mlx_metal`. Framework Debug and Release gates each passed
+16/16 tests. Numerical tolerances are unchanged. This validates the current
+API locally; the L40S results below validate the updated stack on NVIDIA.
+
+## L40S validation — December 16, 2026
+
+Jobs **56023654–56023657** completed with exit **0:0**. After the framework passed 16/16
+CTests, this comparison passed **12/12 CTests** for CPU, CUDA and `mlx_ops`. Memcheck,
+Racecheck and Synccheck reported zero errors; Memcheck found no leaks and Racecheck no
+hazards or warnings. Sanitizer workloads were bounded. Metal remains validated
+separately on the Mac.
+
+The shared benchmark node was `cn175` (`fsitgl-hpc175p`), with one L40S, GCC/GFortran
+15.2, CUDA 13.0.88, driver 595.112.13 and OpenCV 5.1. Dependencies were MLX 0.32.5,
+mlx-c `3a68346`, and mlx-fortran `6a12aae` plus the tested runtime-version exception and
+NFS test-fixture fixes. Numerical thresholds are unchanged. Median batch latencies below
+are **milliseconds**; each cell pools 90 samples (three rounds, 10 warmups and 30
+measured calls per round). Host and resident retain the scopes defined above; clocks and
+host load were uncontrolled. Earlier tables retain their historical source/software
+identities.
+
+| Batch | CPU host | CUDA host | MLX ops host | CUDA resident | MLX ops resident |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.070 | 0.173 | 4.701 | 0.008 | 1.028 |
+| 4 | 0.278 | 0.427 | 14.024 | 0.105 | 1.063 |
+| 16 | 1.105 | 1.018 | 5.848 | 0.160 | 1.362 |
+| 64 | 4.981 | 3.689 | 19.553 | 0.347 | 3.059 |
+| 256 | 25.469 | 18.024 | 76.520 | 1.261 | 9.451 |
+
+RGB2Gray MLX host latency is nonmonotonic: batch 4 took 14.024 ms, versus 5.848 ms at
+batch 16. The December 1 run already showed the same pattern (13.496 versus 5.694 ms).
+This is a persistent performance anomaly, not a newly introduced correctness failure;
+this run did not profile its cause.

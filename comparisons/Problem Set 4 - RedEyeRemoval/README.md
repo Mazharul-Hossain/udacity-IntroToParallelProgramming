@@ -39,11 +39,12 @@ top-40 red-channel correction. OpenCV decodes the JPEGs and writes the PNG.
 From this directory, use the same installed consumer package as ToneMapping:
 
 ```bash
-MLXF_REPO="$HOME/Documents/GitHub/mlx-fortran"
+MLXF_PREFIX="/absolute/path/to/current/mlx-fortran-install"
+MLXC_PREFIX="/absolute/path/to/matching/mlx-c-prefix"
 cmake -S . -B build/mac -DCMAKE_BUILD_TYPE=Release -DEYE_BUILD_MLX=ON \
   -DCMAKE_Fortran_COMPILER="$(command -v gfortran)" \
-  -Dmlxf_DIR="$MLXF_REPO/install_grayscale/lib/cmake/mlxf" \
-  -DMLXC_ROOT="$(brew --prefix mlx-c)" \
+  -Dmlxf_DIR="$MLXF_PREFIX/lib/cmake/mlxf" \
+  -DMLXC_ROOT="$MLXC_PREFIX" \
   -DOpenCV_DIR="$(brew --prefix opencv)/lib/cmake/opencv5"
 cmake --build build/mac --parallel 4
 ctest --test-dir build/mac --output-on-failure
@@ -325,3 +326,53 @@ exact-output check; no counter reports were collected. Batch 16 did not run.
 The owner stopped this optional counter investigation; no permission changes or
 retries are planned. Nsight Systems timeline collection and previous correctness
 results remain valid. Counter profiling is not an outstanding coursework fix.
+
+## Current framework API
+
+The Metal consumer uses `mlx_custom_kernel` and `mlx_custom_kernel_spec`, as
+exported by mlx-fortran `6a12aae`. Rebuild and install that framework before
+configuring a fresh comparison build; the older `install_grayscale` binaries
+used for historical results do not provide this API. Set `MLXF_PREFIX` to the
+current installation and `MLXC_PREFIX` to the same dependency prefix used to
+build it. Keep the framework and its mlx-c headers/library together.
+
+MLX 0.32.5 and upstream mlx-c `3a68346` are the pair used for local API
+validation. Historical timing tables above retain their original provenance.
+Benchmark metadata now hashes the framework selected by the comparison's CMake
+cache instead of assuming an installation directory.
+
+On December 16, 2026, a fresh Apple M3 Pro Release build against framework
+`6a12aae` with the test-harness fixes passed **6/6 CTests**, covering CPU,
+`mlx_ops` and `mlx_metal`. Framework Debug and Release gates each passed
+16/16 tests. Numerical tolerances are unchanged. This validates the current
+API locally; the L40S results below validate the updated stack on NVIDIA.
+
+## L40S validation — December 16, 2026
+
+Jobs **56023654–56023657** completed with exit **0:0**. After the framework passed 16/16
+CTests, this comparison passed **13/13 CTests** for CPU, CUDA and `mlx_ops`. Memcheck,
+Racecheck and Synccheck reported zero errors; Memcheck found no leaks and Racecheck no
+hazards or warnings. Sanitizer workloads were bounded. Metal remains validated
+separately on the Mac.
+
+The shared benchmark node was `cn175` (`fsitgl-hpc175p`), with one L40S, GCC/GFortran
+15.2, CUDA 13.0.88, driver 595.112.13 and OpenCV 5.1. Dependencies were MLX 0.32.5,
+mlx-c `3a68346`, and mlx-fortran `6a12aae` plus the tested runtime-version exception and
+NFS test-fixture fixes. Numerical thresholds are unchanged. Median batch latencies below
+are **milliseconds**; each cell pools 30 samples (three rounds, three warmups and 10
+measured calls per round). Host and resident retain the scopes defined above; clocks and
+host load were uncontrolled. Earlier tables retain their historical source/software
+identities.
+
+| Batch | CPU host | CUDA host | MLX ops host | CUDA resident | MLX ops resident |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 18.542 | 1.244 | 3.583 | 0.455 | 1.138 |
+| 4 | 74.756 | 3.007 | 6.473 | 0.936 | 1.991 |
+| 16 | 299.618 | 8.051 | 19.084 | 2.524 | 4.482 |
+
+CUDA columns use the batched implementation; the original path also passed.
+
+The earlier December 9 batched CUDA run measured batch-16 host/resident at 8.164/2.509
+ms; this run measured 8.051/2.524 ms. The batching improvement persists: original
+sequential CUDA measured 56.597/51.496 ms in this same new run. NCC image work is
+outside these sort-only timings.
