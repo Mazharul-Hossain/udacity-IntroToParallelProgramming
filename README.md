@@ -74,7 +74,9 @@ Given a target image (e.g. a swimming pool), do a seamless attachment of a sourc
 The algorithm consists into performing Jacobi iterations on the source and target image to blend one with the other.
 
 - Given the mask, detect the interior points and the boundary points
-- Since the algorithm has to be performed only on the interior points, compute the **bounding box** of the mask region to restrict the Jacobi iterations on a subimage.
-- Split the images in the R,G and B channels.
-- Run 800 Jacobi iterations on each channel. The code makes use of **CUDA Streams** to run concurrently the same kernel on the 3 different channels (speedup of 3x on my machine, of 1.5x on the Udacity machine). The Jacobi kernel makes extensive use of shared memory, so the number of threads per block has been reduced to maximize SM's occupancy.
+- Perform Jacobi updates only on the interior points; the current CUDA implementation checks the mask rather than computing a bounding box.
+- Process the R,G and B channels independently.
+- Run 800 Jacobi iterations on each channel. The current CUDA implementation processes channels and batch images in parallel, using two alternating buffers on the default stream.
 - Recombine the 3 channels to form the output image.
+
+See [the comparison README](<comparisons/Problem Set 6 - SeamlessImageCloning/README.md>) for the active CPU, CUDA and MLX implementations, build commands and validation status.

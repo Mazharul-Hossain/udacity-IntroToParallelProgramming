@@ -299,3 +299,7 @@ ModelManifest.xml
 
 # Histogram comparison generated builds
 /comparisons/Problem Set 5 - Histogram/build*/
+
+# Seamless Image Cloning comparison generated builds and rendered images
+/comparisons/Problem Set 6 - SeamlessImageCloning/build*/
+/comparisons/Problem Set 6 - SeamlessImageCloning/*.png
