@@ -11,6 +11,11 @@ import statistics
 import subprocess
 
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from benchmark_build import framework_build_metadata
+
+
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -63,6 +68,7 @@ def main():
         batch_layout='Contiguous RGBA bytes, same image physically copied B times; flattened pixel dimension for both backends.',
         limitations='Interactive Mac; no exclusive load, clock or thermal control. Repeated image and warm buffers. Single-thread CPU baseline; no multithreaded CPU or Apple image-library comparison.',
         executables_sha256={k: sha(v) for k, v in binaries.items()})
+    metadata.update(framework_build_metadata(build))
     (record / 'metadata.json').write_text(json.dumps(metadata, indent=2)+'\n')
     sources = [root/'CMakeLists.txt']
     for folder in ('common','cpu','mlx_ops','mlx_metal','tests'):

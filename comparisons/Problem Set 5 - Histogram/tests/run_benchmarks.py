@@ -7,6 +7,11 @@ import hashlib, json, math, os, platform, statistics, subprocess
 from pathlib import Path
 
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from benchmark_build import framework_build_metadata
+
+
 def capture(cmd):
     return subprocess.check_output(
         cmd, universal_newlines=True, stderr=subprocess.STDOUT
@@ -118,13 +123,7 @@ def main():
             {k: d.get(k) for k in ("_name", "sppci_model", "sppci_cores")}
             for d in hw["SPDisplaysDataType"]
         ]
-        # Identify the actual installed consumer library, not the unrelated dirty framework worktree.
-        prefix = Path("/Users/hossainm7/Documents/GitHub/mlx-fortran/install_grayscale")
-        metadata["framework_artifacts"] = {
-            str(p): digest(p)
-            for p in [prefix / "lib/libmlxf.a"] + list(prefix.rglob("mlxf.mod"))
-            if p.is_file()
-        }
+    metadata.update(framework_build_metadata(build))
     (record / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     sources = [
         root / "CMakeLists.txt",

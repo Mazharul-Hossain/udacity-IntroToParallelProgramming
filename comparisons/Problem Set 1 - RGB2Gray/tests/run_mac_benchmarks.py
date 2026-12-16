@@ -12,6 +12,11 @@ import statistics
 import subprocess
 
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from benchmark_build import framework_build_metadata
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -95,6 +100,7 @@ def main():
         flags = build / 'CMakeFiles' / (executable + '.dir') / 'flags.make'
         if flags.exists():
             (record / (name + '-flags.make')).write_bytes(flags.read_bytes())
+    metadata.update(framework_build_metadata(build))
     (record / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')
     rounds = []
     labels = list(names)

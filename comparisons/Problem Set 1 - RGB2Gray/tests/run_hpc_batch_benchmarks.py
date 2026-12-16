@@ -12,6 +12,11 @@ import statistics
 import subprocess
 
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from benchmark_build import framework_build_metadata
+
+
 def output(cmd):
     return subprocess.check_output(cmd, universal_newlines=True, stderr=subprocess.STDOUT).strip()
 
@@ -51,6 +56,7 @@ def main():
         (record/(label+'-libraries.txt')).write_text(output(['ldd',str(exe)])+'\n')
         flags=args.build/'CMakeFiles'/('batch_'+label+'.dir')/'flags.make'
         (record/(label+'-flags.make')).write_bytes(flags.read_bytes())
+    metadata.update(framework_build_metadata(args.build))
     (record/'metadata.json').write_text(json.dumps(metadata,indent=2)+'\n')
     rows=[]
     cells=[('cpu','host'),('cuda','host'),('cuda','resident')]

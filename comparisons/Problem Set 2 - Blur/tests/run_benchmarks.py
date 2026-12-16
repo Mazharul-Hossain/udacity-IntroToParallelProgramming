@@ -12,6 +12,11 @@ import statistics
 import subprocess
 
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from benchmark_build import framework_build_metadata
+
+
 def output(cmd):
     return subprocess.check_output(cmd,universal_newlines=True,stderr=subprocess.STDOUT).strip()
 
@@ -62,6 +67,7 @@ def main():
         executable_sha256={k:digest(v) for k,v in executables.items()})
     if args.profile_stages:
         metadata['scope_stages']='MLX-only diagnostic: fresh input/filter, graph/evaluation, readback and cleanup; synchronize after every stage. Extra barriers alter scheduling versus host scope.'
+    metadata.update(framework_build_metadata(build))
     (record/'metadata.json').write_text(json.dumps(metadata,indent=2)+'\n')
     sources=[root/'CMakeLists.txt']
     for folder in ('common','cpu','cuda','mlx_ops','mlx_metal','tests'):
